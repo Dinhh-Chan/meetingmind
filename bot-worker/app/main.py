@@ -111,12 +111,28 @@ class Worker:
 
     async def on_stop(self, message: aio_pika.abc.AbstractIncomingMessage) -> None:
         async with message.process(requeue=False):
-            session_id = json.loads(message.body)["payload"]["botSessionId"]
+            env = json.loads(message.body)
+            session_id = env["payload"]["botSessionId"]
             log.info("Nhận lệnh dừng %s", session_id)
             if session_id in self.running:
                 self.running[session_id].set()
-            else:
-                self.cancelled.add(session_id)
+                return
+            self.cancelled.add(session_id)
+            # Worker không chạy phiên này: chưa tới lượt, hoặc phiên mất khi worker
+            # khởi động lại (deploy, sập). Không báo thì Core cứ tưởng bot "đang vào
+            # phòng" mãi. Core lấy meetingId làm correlationId.
+            meeting_id = env["payload"].get("meetingId") or env.get("correlationId")
+            await self.publish(
+                c.BOT_STATUS_CHANGED,
+                env["workspaceId"],
+                env.get("correlationId") or session_id,
+                {
+                    "botSessionId": session_id,
+                    "meetingId": meeting_id,
+                    "status": Status.FAILED.value,
+                    "error": "Đã dừng bot (bot không còn chạy phiên này, ví dụ phiên bị ngắt khi hệ thống khởi động lại)",
+                },
+            )
 
     async def on_join(self, message: aio_pika.abc.AbstractIncomingMessage) -> None:
         # Ack ngay: một phiên kéo dài hàng giờ, quá consumer_timeout của RabbitMQ
