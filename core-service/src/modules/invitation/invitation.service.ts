@@ -105,7 +105,14 @@ export class InvitationService {
   <p style="margin:24px 0"><a href="${link}" style="background:#3B6FE5;color:#fff;padding:11px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Nhận lời mời</a></p>
   <p style="font-size:13px;color:#6b7280">Link có hiệu lực ${INVITE_DAYS} ngày. Nếu không phải bạn, hãy bỏ qua email này.</p>
 </div>`;
-        await this.mailService.send({ to: email, subject, text, html });
+        try {
+            await this.mailService.send({ to: email, subject, text, html });
+        } catch (err) {
+            // Lỗi SMTP (sai mật khẩu ứng dụng, Gmail chặn…) chỉ ghi log; người dùng
+            // nhận thông báo gọn thay vì lỗi 500 kèm chi tiết máy chủ mail.
+            this.logger.warn(`Không gửi được mail mời tới ${email}: ${(err as Error).message}`);
+            throw ApiError.BadRequest("error-mail-send-failed");
+        }
         return { invited: true, email };
     }
 
