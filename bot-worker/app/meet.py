@@ -104,6 +104,9 @@ LABEL_NO_DEVICES = [
     "Continue without microphone",
     "Tiếp tục mà không có micrô và máy ảnh",
 ]
+# Hộp thoại giới thiệu của Meet che cả trang (nút Leave call bị ẩn sau nó), ví
+# dụ "Others may see your video differently" khi trình duyệt có quyền thiết bị.
+LABEL_DISMISS = ["Got it", "Dismiss", "Đã hiểu", "Bỏ qua"]
 LABEL_MIC_OFF = ["Turn off microphone", "Tắt micrô"]
 LABEL_MIC_ON = ["Turn on microphone", "Bật micrô"]
 
@@ -121,6 +124,19 @@ async def _has_text(page: Page, texts: list[str]) -> bool:
     for t in texts:
         if await page.get_by_text(t, exact=False).first.is_visible():
             return True
+    return False
+
+
+async def _dismiss_popups(page: Page) -> bool:
+    """Đóng hộp thoại giới thiệu nếu đang hiện; không có thì không chờ."""
+    for name in LABEL_DISMISS:
+        button = page.get_by_role("button", name=name, exact=True)
+        try:
+            if await button.count() and await button.first.is_visible():
+                await button.first.click(timeout=2000)
+                return True
+        except Exception:  # noqa: BLE001 - hộp thoại vừa tự đóng
+            continue
     return False
 
 
@@ -310,6 +326,8 @@ class MeetBot:
         deadline = time.monotonic() + self.options.admission_timeout_s
         announced = False
         while time.monotonic() < deadline:
+            if await _dismiss_popups(page):
+                await self._debug(page, "popup-dismissed")
             if await self._in_call(page):
                 return
             if await _has_text(page, TEXT_DENIED):
@@ -381,6 +399,7 @@ class MeetBot:
             elapsed = time.monotonic() - started
             if self.stop_event.is_set():
                 return EndReason.STOP_REQUESTED, stats
+            await _dismiss_popups(page)
             await self._poll_chat()
             if elapsed > self.options.max_duration_s:
                 return EndReason.MAX_DURATION, stats

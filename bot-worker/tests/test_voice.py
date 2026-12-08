@@ -21,30 +21,29 @@ from app.voice import (
 @pytest.mark.parametrize(
     "text, expected",
     [
-        ("Bot ơi, hạn nộp báo cáo là khi nào?", "hạn nộp báo cáo là khi nào"),
-        ("bốt ơi ai làm phần giao diện", "ai làm phần giao diện"),
-        ("Ờ, bot ơi cho hỏi tiến độ dự án", "cho hỏi tiến độ dự án"),
-        ("Trợ lý ơi. Quyết định tuần trước là gì?", "Quyết định tuần trước là gì"),
-        ("MeetingMind ơi tóm tắt cuộc họp trước", "tóm tắt cuộc họp trước"),
-        ("Bob ơi deadline", "deadline"),
-        ("Bot ơi.", ""),
+        ("Trợ lý ơi, hạn nộp báo cáo là khi nào?", "hạn nộp báo cáo là khi nào"),
+        ("trợ lí ơi ai làm phần giao diện", "ai làm phần giao diện"),
+        ("Ờ, trợ lý ơi cho hỏi tiến độ dự án", "cho hỏi tiến độ dự án"),
+        ("Chợ lý ơi. Quyết định tuần trước là gì?", "Quyết định tuần trước là gì"),
+        ("Trợ lý à ơi deadline", "deadline"),
+        ("Trợ lý ơi.", ""),
     ],
 )
-def test_nhan_cau_goi_bot(text, expected):
+def test_nhan_cau_goi(text, expected):
     assert detect_wake(text) == expected
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "Mình nghĩ con bot này cần sửa lại",  # nói về bot, không gọi
-        "bot ghi âm có ổn không",
-        "Hôm nay mình bàn về phần giao diện và sau đó nếu còn thời gian thì bot ơi",  # gọi quá xa đầu câu
-        "robotics ơi",
+        "Mình nghĩ trợ lý này cần sửa lại",  # nói về trợ lý, không gọi
+        "Bot ơi hạn là khi nào",  # giọng nói chỉ nhận "trợ lý ơi"
+        "Bác ơi cho cháu hỏi",
+        "Hôm nay mình bàn về phần giao diện và sau đó nếu còn thời gian thì trợ lý ơi",  # quá xa đầu câu
         "",
     ],
 )
-def test_khong_goi_bot(text):
+def test_khong_goi(text):
     assert detect_wake(text) is None
 
 
@@ -130,7 +129,7 @@ def test_hoi_bang_giong_tra_loi_bang_giong_va_chat():
     async def run():
         a = VoiceAssistant(fake.hooks())
         await a.on_text("chuyện khác không liên quan")
-        await a.on_text("Bot ơi hạn nộp báo cáo là khi nào")
+        await a.on_text("Trợ lý ơi hạn nộp báo cáo là khi nào")
 
     asyncio.run(run())
     assert fake.events[0] == ("ask", "hạn nộp báo cáo là khi nào", "giọng nói")
@@ -143,7 +142,7 @@ def test_chi_goi_ten_thi_dap_roi_nghe_cau_ke_tiep():
 
     async def run():
         a = VoiceAssistant(fake.hooks())
-        await a.on_text("Bot ơi")
+        await a.on_text("Trợ lý ơi")
         await a.on_text("ai phụ trách phần slide")
         await a.on_text("câu này không hỏi bot nữa")
 
@@ -159,7 +158,7 @@ def test_core_khong_tra_loi_va_gioi_han_moi_phut():
     async def run():
         a = VoiceAssistant(fake.hooks())
         for i in range(voice.RATE_LIMIT + 2):
-            await a.on_text(f"bot ơi câu hỏi số {i}")
+            await a.on_text(f"trợ lý ơi câu hỏi số {i}")
 
     asyncio.run(run())
     assert len([e for e in fake.events if e[0] == "ask"]) == voice.RATE_LIMIT

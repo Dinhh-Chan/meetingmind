@@ -2,13 +2,13 @@
 
 Luồng: nghe âm thanh cuộc họp (monitor của loa ảo mm_null, chính nguồn đang ghi
 âm) → cắt thành từng câu theo năng lượng → chép lời bằng phiên âm trực tiếp của
-ai-service (GPU) → câu có "bot ơi" / "trợ lý ơi" thì hỏi Core như câu hỏi chat →
+ai-service (GPU) → câu có "trợ lý ơi" thì hỏi Core như câu hỏi chat →
 đọc câu trả lời bằng FPT TTS (qua ai-service), phát vào mic ảo mm_voice, bật mic
 trong Meet đúng lúc nói rồi tắt. Câu trả lời cũng được gửi vào chat để ai nghe
 sót còn đọc lại được, kèm nguồn.
 
-Phải gọi kèm "ơi" ("bot ơi", "trợ lý ơi") mới tính: chỉ "bot" thì cuộc họp bàn
-về bot cũng thành câu hỏi. Lỗi ở đây chỉ ghi log, không làm hỏng phiên ghi âm.
+Phải gọi kèm "ơi" ("trợ lý ơi") mới tính: chỉ "trợ lý" thì cuộc họp bàn về trợ
+lý cũng thành câu hỏi. Lỗi ở đây chỉ ghi log, không làm hỏng phiên ghi âm.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * 2  # s16le mono
 
 ACK = "Dạ, mình nghe đây."
 NO_ANSWER = "Xin lỗi, mình chưa trả lời được lúc này."
-# Gọi "bot ơi" rồi ngừng: câu nói kế tiếp trong ngần ấy giây là câu hỏi.
+# Gọi "trợ lý ơi" rồi ngừng: câu nói kế tiếp trong ngần ấy giây là câu hỏi.
 FOLLOW_UP_S = 10
 # Đọc tối đa ngần ấy ký tự; phần còn lại (và nguồn) xem trong chat.
 MAX_SPOKEN = 600
@@ -51,8 +51,9 @@ def _fold(text: str) -> str:
     return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
 
 
-# Whisper hay viết "bot" thành "bốt", "bót", "Bob", "bọt"; bỏ dấu thì gần hết về "bot".
-_WAKE = re.compile(r"(?<![\w])(?:bot|bob|bop|bots|robot|tro ly|meeting ?mind)\s*(?:oi|a oi)(?![\w])[\s,.:;!?-]*")
+# Gọi bằng "trợ lý ơi": "bot ơi" hay bị chép thành "bầu ti ơi", "bác ơi". Whisper
+# có lúc viết "trợ lí", "chợ lý"; bỏ dấu thì về "tro ly"/"tro li"/"cho ly".
+_WAKE = re.compile(r"(?<![\w])(?:tro|cho) (?:ly|li)\s*(?:oi|a oi)(?![\w])[\s,.:;!?-]*")
 # Câu gọi phải nằm ở đầu câu nói (cho phép vài chữ thừa như "ờ", "này").
 _WAKE_WITHIN = 25
 
@@ -220,7 +221,7 @@ class VoiceAssistant:
             stderr=asyncio.subprocess.DEVNULL,
         )
         self.tasks = [asyncio.create_task(self._listen()), asyncio.create_task(self._work())]
-        log.info("Đang nghe câu gọi bot bằng giọng nói (\"bot ơi …\")")
+        log.info("Đang nghe câu gọi bằng giọng nói (\"trợ lý ơi …\")")
 
     async def _listen(self) -> None:
         segmenter = Segmenter()
