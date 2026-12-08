@@ -1,51 +1,65 @@
-"""Cắt lặng đầu/cuối, nén nhẹ, chuẩn hoá -16 LUFS cho các file lời thoại: raw/vo -> public/vo/*.flac (48 kHz mono).
+"""Cắt lặng đầu/cuối, rút khoảng nghỉ giữa câu, tăng nhịp, nén nhẹ, chuẩn hoá -16 LUFS cho các file lời thoại:
+raw/vo -> public/vo/*.flac (48 kHz mono).
 
-Câu "vo02_problem" (4 cụm: Ghi chép tay. / Sót việc. / Giao nhầm người. / Trễ hạn.) được tự tách tại
-3 khoảng lặng dài nhất thành vo02a..d để đặt từng cụm đúng nhịp chữ đập.
+Giọng TTS ngắt nghỉ 0,3–0,45 s ở mỗi dấu phẩy/chấm nên nghe chậm: khoảng nghỉ được rút còn ~0,13 s
+(trừ dòng có "tighten": false) và cả câu tăng nhịp TEMPO lần, giữ nguyên cao độ.
+
+Giọng banmai hay thêm một tiếng "a" ngắn sau dấu chấm cuối câu: tiếng có thanh ngắn hơn TAIL_MAX
+đứng sau khoảng lặng từ TAIL_GAP trở lên ở cuối file bị cắt bỏ. Vì vậy các cụm "Ghi chép tay. /
+Sót việc. / ..." (vo02a..d) được đọc riêng từng dòng thay vì đọc một câu rồi cắt.
 Chạy xong nhớ chạy scripts/vo_durations.py để cập nhật src/vo-durations.json.
 """
 import json, os, re, subprocess
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 lines = json.load(open(os.path.join(ROOT, "scripts", "vo_lines.json"), encoding="utf-8"))
 os.makedirs(os.path.join(ROOT, "public", "vo"), exist_ok=True)
-CHAIN = ("silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,areverse,"
-         "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.06,areverse,"
-         "highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2,acompressor=threshold=-22dB:ratio=3:attack=4:release=90:makeup=3")
-def split_problem(path):
-    """Tách thành 4 cụm lời (gộp các đoạn có tiếng gần nhau nhất, bỏ tiếng lách tách ngắn) -> vo02a..d."""
-    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True).stdout)
-    out = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-af", "silencedetect=n=-40dB:d=0.12", "-f", "null", "-"],
+TEMPO = 1.1
+TIGHTEN = "silenceremove=stop_periods=-1:stop_duration=0.1:stop_threshold=-40dB:stop_silence=0.13,"
+
+
+def chain(tighten=True):
+    return ("silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,areverse,"
+            "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.06,areverse,"
+            + (TIGHTEN if tighten else "") + f"atempo={TEMPO},"
+            "highpass=f=80,equalizer=f=3500:t=q:w=1.2:g=2,acompressor=threshold=-22dB:ratio=3:attack=4:release=90:makeup=3")
+TAIL_GAP, TAIL_MAX = 0.35, 0.4
+
+
+def drop_tail_blob(path):
+    """Cắt tiếng lẻ ở cuối (xem docstring đầu file). Trả về số giây đã cắt."""
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                               capture_output=True, text=True).stdout)
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-af", f"silencedetect=n=-40dB:d={TAIL_GAP}", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", out)]
-    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", out)]
-    # các đoạn có tiếng = phần bù của khoảng lặng
-    edges = [0.0]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", out)] + [dur] * (len(re.findall(r"silence_start", out)) - len(re.findall(r"silence_end", out)))
+    # Các đoạn có tiếng = phần bù của các khoảng lặng dài.
+    voiced, t = [], 0.0
     for a, b in zip(starts, ends):
-        edges += [a, b]
-    edges.append(dur)
-    voiced = [(edges[i], edges[i + 1]) for i in range(0, len(edges) - 1, 2) if edges[i + 1] - edges[i] >= 0.1]
-    while voiced and voiced[-1][1] - voiced[-1][0] < 0.25:  # tiếng thở/lách tách ở cuối
-        voiced.pop()
-    while len(voiced) > 4:
-        gaps = [voiced[i + 1][0] - voiced[i][1] for i in range(len(voiced) - 1)]
-        i = gaps.index(min(gaps))
-        voiced[i:i + 2] = [(voiced[i][0], voiced[i + 1][1])]
-    if len(voiced) != 4:
-        raise SystemExit(f"không tách được 4 cụm: {voiced}")
-    for (a, b), name in zip(voiced, "abcd"):
-        seg = os.path.join(ROOT, "public", "vo", f"vo02{name}_problem.flac")
-        af = f"atrim=start={max(0, a - 0.03):.3f}:end={min(dur, b + 0.05):.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.01,areverse,afade=t=in:d=0.03,areverse"
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-af", af, "-c:a", "flac", seg], check=True)
-    os.remove(path)
-    print("  tách vo02_problem:", [(round(a, 2), round(b, 2)) for a, b in voiced])
+        if a - t > 0.02:
+            voiced.append((t, a))
+        t = b
+    if dur - t > 0.02:
+        voiced.append((t, dur))
+    if len(voiced) < 2 or voiced[-1][1] - voiced[-1][0] >= TAIL_MAX:
+        return 0.0
+    cut = voiced[-2][1] + 0.05
+    tmp = path + ".cut.wav"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-af", f"atrim=end={cut:.3f},areverse,afade=t=in:d=0.02,areverse", tmp], check=True)
+    os.replace(tmp, path)
+    return voiced[-1][1] - voiced[-1][0]
 
 
 def main():
-    for lid in lines:
+    for lid, item in lines.items():
         src = os.path.join(ROOT, "raw", "vo", lid + ".wav")
         tmp = os.path.join(ROOT, "raw", "vo", lid + ".proc.wav")
         dst = os.path.join(ROOT, "public", "vo", lid + ".flac")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-af", CHAIN, "-ar", "48000", "-ac", "2", tmp], check=True)
+        cut_src = src + ".tail.wav"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, cut_src], check=True)
+        cut = drop_tail_blob(cut_src)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", cut_src, "-af", chain(item.get("tighten", True)), "-ar", "48000", "-ac", "2", tmp], check=True)
+        os.remove(cut_src)
         out = subprocess.run(["ffmpeg", "-hide_banner", "-i", tmp, "-af", "ebur128=peak=true", "-f", "null", "-"], capture_output=True, text=True).stderr
         I = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", out)[-1])
         gain = -16.0 - I
@@ -53,9 +67,7 @@ def main():
                         "-ar", "48000", "-ac", "1", "-c:a", "flac", dst], check=True)
         os.remove(tmp)
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", dst], capture_output=True, text=True).stdout)
-        print(f"{lid}: {dur:.2f}s  (gain {gain:+.1f} dB)")
-        if lid == "vo02_problem":
-            split_problem(dst)
+        print(f"{lid}: {dur:.2f}s  (gain {gain:+.1f} dB)" + (f"  bỏ tiếng lẻ cuối dài {cut:.2f}s" if cut else ""))
 
 
 if __name__ == "__main__":

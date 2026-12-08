@@ -1,7 +1,13 @@
 """Sinh lời thoại tiếng Việt bằng FPT AI TTS (FPT.AI-VITs).
 
   python tts.py            # sinh tất cả dòng trong LINES -> raw/vo/<id>.wav
-  python tts.py test "câu thử" leminh
+  python tts.py --takes 4  # mỗi dòng đọc 4 lần -> raw/vo/takes/<id>.<k>.wav, rồi chạy pick_takes.py
+  python tts.py --takes 4 --offset 4 vo04_capture  # đọc thêm cho dòng còn yếu (đánh số tiếp từ 4)
+  python tts.py test "câu thử" thuminh
+
+VITs đọc mỗi lần một khác (độ dài âm ngẫu nhiên), có lần méo chữ: nên sinh vài bản
+rồi để pick_takes.py chọn bản Whisper nghe đúng nhất. Từ tiếng Anh viết theo cách đọc
+(Uýt-xờ-pơ, Tre-lô, Gu-gồ Mít), câu chuẩn để chấm nằm ở trường "ref" của vo_lines.json.
 
 Khoá lấy từ biến FPT_AI_API_KEY trong ../../.env (không in ra).
 """
@@ -34,7 +40,10 @@ def speak(text, voice, path, speed=1):
     print("ok", os.path.basename(path), len(r.content), r.headers.get("content-type"))
 
 
-VOICE = "leminh"
+# Chọn sau khi nghe thử các giọng FPT ở out/giong-mau. Tốc độ 1,4–1,5 bắt đầu méo chữ nên
+# dừng ở 1,25; process_vo.py rút khoảng nghỉ và tăng nhịp thêm.
+VOICE = "banmai"
+SPEED = 1.25
 LINES = json.load(open(os.path.join(ROOT, "scripts", "vo_lines.json"), encoding="utf-8")) if os.path.exists(os.path.join(ROOT, "scripts", "vo_lines.json")) else {}
 
 if __name__ == "__main__":
@@ -44,8 +53,20 @@ if __name__ == "__main__":
         name = sys.argv[4] if len(sys.argv) > 4 else "test_" + voice
         speak(text, voice, os.path.join(OUT, name + ".wav"))
     else:
-        only = set(sys.argv[1:])
+        args = sys.argv[1:]
+        takes = offset = 0
+        if args[:1] == ["--takes"]:
+            takes, args = int(args[1]), args[2:]
+        if args[:1] == ["--offset"]:
+            offset, args = int(args[1]), args[2:]
+        only = set(args)
         for lid, item in LINES.items():
             if only and lid not in only:
                 continue
-            speak(item["text"], item.get("voice", VOICE), os.path.join(OUT, lid + ".wav"), item.get("speed", 1))
+            voice, speed = item.get("voice", VOICE), item.get("speed", SPEED)
+            if not takes:
+                speak(item["text"], voice, os.path.join(OUT, lid + ".wav"), speed)
+                continue
+            os.makedirs(os.path.join(OUT, "takes"), exist_ok=True)
+            for k in range(offset, offset + takes):
+                speak(item["text"], voice, os.path.join(OUT, "takes", f"{lid}.{k}.wav"), speed)
