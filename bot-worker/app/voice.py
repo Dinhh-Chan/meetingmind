@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import logging
 import math
 import os
 import re
 import time
 import unicodedata
+import urllib.request
 import wave
 from array import array
 from collections import deque
@@ -149,30 +151,33 @@ class Segmenter:
 
 
 class VoiceClient:
-    """Gọi ai-service: chép lời một câu, đọc chữ thành WAV."""
+    """Gọi ai-service: chép lời một câu, đọc chữ thành WAV (urllib chạy trong thread)."""
 
-    def __init__(self, base_url: str | None = None, token: str | None = None) -> None:
-        import httpx
+    def __init__(self, base_url: str | None = None, token: str | None = None, timeout: float = 30) -> None:
+        self.base_url = (base_url or os.environ.get("AI_SERVICE_URL", "http://ai-service:8000")).rstrip("/")
+        self.token = token or os.environ.get("AI_INTERNAL_TOKEN", "")
+        self.timeout = timeout
 
-        self.http = httpx.AsyncClient(
-            base_url=(base_url or os.environ.get("AI_SERVICE_URL", "http://ai-service:8000")).rstrip("/"),
-            headers={"X-Internal-Token": token or os.environ.get("AI_INTERNAL_TOKEN", "")},
-            timeout=30,
+    def _post(self, path: str, body: dict) -> bytes:
+        req = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "X-Internal-Token": self.token},
+            method="POST",
         )
+        with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 - URL nội bộ từ cấu hình
+            return res.read()
 
     async def transcribe(self, pcm: bytes) -> str:
         body = {"audio": base64.b64encode(to_wav(pcm)).decode(), "language": "vi"}
-        res = await self.http.post("/internal/voice/live-window", json=body)
-        res.raise_for_status()
-        return " ".join(s["text"].strip() for s in res.json().get("segments", []) if s.get("text")).strip()
+        data = json.loads(await asyncio.to_thread(self._post, "/internal/voice/live-window", body))
+        return " ".join(s["text"].strip() for s in data.get("segments", []) if s.get("text")).strip()
 
     async def tts(self, text: str) -> bytes:
-        res = await self.http.post("/internal/voice/tts", json={"text": text})
-        res.raise_for_status()
-        return res.content
+        return await asyncio.to_thread(self._post, "/internal/voice/tts", {"text": text})
 
     async def close(self) -> None:
-        await self.http.aclose()
+        return None
 
 
 @dataclass
