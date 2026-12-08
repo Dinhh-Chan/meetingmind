@@ -16,6 +16,7 @@ import aio_pika
 from app import contracts as c
 from app.meet import BotOptions, JoinError, MeetBot, Status
 from app.storage import bucket, upload
+from app.voice import VoiceClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s [bot-worker] %(message)s")
 log = logging.getLogger("bot-worker")
@@ -27,6 +28,8 @@ MIN_RECORDING_BYTES = int(os.environ.get("BOT_MIN_RECORDING_BYTES", "4096"))
 CHAT_ENABLED = os.environ.get("BOT_CHAT_ENABLED", "1") not in ("0", "false", "")
 # Chờ Core tra tài liệu và trả lời (gồm cả gọi AI).
 CHAT_ANSWER_TIMEOUT_S = float(os.environ.get("BOT_CHAT_ANSWER_TIMEOUT_S", "60"))
+# Hỏi bằng giọng ("bot ơi …"), bot trả lời bằng giọng qua mic ảo; cần BOT_CHAT_ENABLED.
+VOICE_ENABLED = CHAT_ENABLED and os.environ.get("BOT_VOICE_ENABLED", "0") not in ("0", "false", "")
 
 
 def options_from_env() -> BotOptions:
@@ -40,6 +43,7 @@ def options_from_env() -> BotOptions:
         max_duration_s=float(env("BOT_MAX_DURATION_S", str(4 * 3600))),
         profile_dir=Path(profile) if profile and Path(profile).exists() else None,
         debug_dir=Path(debug) if debug else None,
+        voice=VOICE_ENABLED,
     )
 
 
@@ -141,6 +145,7 @@ class Worker:
         stop = asyncio.Event()
         self.running[session_id] = stop
         output = WORK_DIR / f"{session_id}.flac"
+        voice = VoiceClient() if VOICE_ENABLED else None
         try:
             ask = None
             if CHAT_ENABLED:
@@ -148,7 +153,9 @@ class Worker:
                 async def ask(question: str, sender: str) -> str | None:
                     return await self.ask_core(session_id, meeting_id, workspace_id, correlation, question, sender)
 
-            bot = MeetBot(join_url, output, options_from_env(), on_status=status, stop_event=stop, ask=ask)
+            bot = MeetBot(
+                join_url, output, options_from_env(), on_status=status, stop_event=stop, ask=ask, voice_client=voice
+            )
             result = await bot.run()
             if result.bytes < MIN_RECORDING_BYTES:
                 log.warning("Bản ghi %s quá nhỏ (%d byte), không gửi phiên âm", session_id, result.bytes)
@@ -178,6 +185,8 @@ class Worker:
         finally:
             self.running.pop(session_id, None)
             output.unlink(missing_ok=True)
+            if voice:
+                await voice.close()
 
 
 async def main() -> None:

@@ -1,0 +1,184 @@
+import asyncio
+import io
+import math
+import wave
+from array import array
+
+import pytest
+
+from app import voice
+from app.voice import (
+    FRAME_BYTES,
+    Segmenter,
+    VoiceAssistant,
+    VoiceHooks,
+    detect_wake,
+    spoken_text,
+    to_wav,
+)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Bot ơi, hạn nộp báo cáo là khi nào?", "hạn nộp báo cáo là khi nào"),
+        ("bốt ơi ai làm phần giao diện", "ai làm phần giao diện"),
+        ("Ờ, bot ơi cho hỏi tiến độ dự án", "cho hỏi tiến độ dự án"),
+        ("Trợ lý ơi. Quyết định tuần trước là gì?", "Quyết định tuần trước là gì"),
+        ("MeetingMind ơi tóm tắt cuộc họp trước", "tóm tắt cuộc họp trước"),
+        ("Bob ơi deadline", "deadline"),
+        ("Bot ơi.", ""),
+    ],
+)
+def test_nhan_cau_goi_bot(text, expected):
+    assert detect_wake(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mình nghĩ con bot này cần sửa lại",  # nói về bot, không gọi
+        "bot ghi âm có ổn không",
+        "Hôm nay mình bàn về phần giao diện và sau đó nếu còn thời gian thì bot ơi",  # gọi quá xa đầu câu
+        "robotics ơi",
+        "",
+    ],
+)
+def test_khong_goi_bot(text):
+    assert detect_wake(text) is None
+
+
+def test_doc_thanh_tieng_bo_nguon_va_cat_gon():
+    assert spoken_text("Có hai việc:\n- Viết báo cáo\n- Sửa giao diện\nNguồn: Họp tuần (03/12)") == (
+        "Có hai việc. Viết báo cáo. Sửa giao diện"
+    )
+    long = spoken_text("chữ " * 400)
+    assert len(long) <= voice.MAX_SPOKEN + 40 and long.endswith("mình gửi trong chat.")
+
+
+def _frames(amplitude: int, ms: int) -> list[bytes]:
+    n = ms // voice.FRAME_MS
+    samples = FRAME_BYTES // 2
+    out = []
+    for i in range(n):
+        frame = array("h", (int(amplitude * math.sin(2 * math.pi * 220 * (i * samples + k) / voice.SAMPLE_RATE)) for k in range(samples)))
+        out.append(frame.tobytes())
+    return out
+
+
+def _feed(seg: Segmenter, frames: list[bytes]) -> list[bytes]:
+    return [u for u in (seg.feed(f) for f in frames) if u]
+
+
+def test_cat_cau_theo_khoang_lang():
+    seg = Segmenter()
+    stream = _frames(60, 1000) + _frames(5000, 1500) + _frames(60, 900) + _frames(5000, 1200) + _frames(60, 900)
+    utterances = _feed(seg, stream)
+    assert len(utterances) == 2
+    # Câu đầu: 1,5 s giọng + đoạn đệm trước + khoảng lặng kết thúc.
+    assert 1.5 < len(utterances[0]) / 2 / voice.SAMPLE_RATE < 2.6
+
+
+def test_bo_tieng_dong_ngan_va_tieng_nen_deu():
+    seg = Segmenter()
+    assert _feed(seg, _frames(60, 2000) + _frames(5000, 90) + _frames(60, 1500)) == []
+    assert _feed(Segmenter(), _frames(200, 5000)) == []
+
+
+def test_cau_qua_dai_bi_cat():
+    utterances = _feed(Segmenter(max_ms=3000), _frames(5000, 7000))
+    assert len(utterances) == 2
+
+
+def test_to_wav():
+    with wave.open(io.BytesIO(to_wav(b"\0\0" * 160))) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (16000, 1, 160)
+
+
+class Fake:
+    def __init__(self, answer: str | None = "Hạn là 20/12.\nNguồn: Họp tuần (03/12)"):
+        self.answer = answer
+        self.events: list = []
+
+    def hooks(self) -> VoiceHooks:
+        async def ask(q, sender):
+            self.events.append(("ask", q, sender))
+            return self.answer
+
+        async def transcribe(pcm):
+            return pcm.decode()
+
+        async def tts(text):
+            self.events.append(("tts", text))
+            return b"RIFF"
+
+        async def play(audio):
+            self.events.append(("play",))
+
+        async def set_mic(on):
+            self.events.append(("mic", on))
+
+        async def post_chat(text):
+            self.events.append(("chat", text))
+
+        return VoiceHooks(ask, transcribe, tts, play, set_mic, post_chat)
+
+
+def test_hoi_bang_giong_tra_loi_bang_giong_va_chat():
+    fake = Fake()
+
+    async def run():
+        a = VoiceAssistant(fake.hooks())
+        await a.on_text("chuyện khác không liên quan")
+        await a.on_text("Bot ơi hạn nộp báo cáo là khi nào")
+
+    asyncio.run(run())
+    assert fake.events[0] == ("ask", "hạn nộp báo cáo là khi nào", "giọng nói")
+    assert fake.events[1][0] == "chat" and "Nguồn: Họp tuần" in fake.events[1][1]
+    assert fake.events[2:] == [("tts", "Hạn là 20/12"), ("mic", True), ("play",), ("mic", False)]
+
+
+def test_chi_goi_ten_thi_dap_roi_nghe_cau_ke_tiep():
+    fake = Fake()
+
+    async def run():
+        a = VoiceAssistant(fake.hooks())
+        await a.on_text("Bot ơi")
+        await a.on_text("ai phụ trách phần slide")
+        await a.on_text("câu này không hỏi bot nữa")
+
+    asyncio.run(run())
+    asks = [e for e in fake.events if e[0] == "ask"]
+    assert fake.events[0] == ("tts", voice.ACK)
+    assert asks == [("ask", "ai phụ trách phần slide", "giọng nói")]
+
+
+def test_core_khong_tra_loi_va_gioi_han_moi_phut():
+    fake = Fake(answer=None)
+
+    async def run():
+        a = VoiceAssistant(fake.hooks())
+        for i in range(voice.RATE_LIMIT + 2):
+            await a.on_text(f"bot ơi câu hỏi số {i}")
+
+    asyncio.run(run())
+    assert len([e for e in fake.events if e[0] == "ask"]) == voice.RATE_LIMIT
+    assert ("tts", voice.NO_ANSWER) in fake.events
+    assert not [e for e in fake.events if e[0] == "chat"]
+
+
+def test_mic_luon_tat_lai_khi_phat_loi():
+    fake = Fake()
+    hooks = fake.hooks()
+
+    async def broken(audio):
+        raise RuntimeError("paplay hỏng")
+
+    hooks.play = broken
+
+    async def run():
+        with pytest.raises(RuntimeError):
+            await VoiceAssistant(hooks).say("xin chào")
+
+    asyncio.run(run())
+    assert fake.events[-1] == ("mic", False)

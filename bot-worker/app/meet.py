@@ -15,14 +15,15 @@ import re
 import signal
 import time
 from dataclasses import dataclass, field
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from enum import Enum
 from pathlib import Path
 from typing import Awaitable, Callable
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
 from app.chat import MeetChat
+from app.voice import VoiceAssistant, VoiceClient, VoiceHooks, play_wav
 
 log = logging.getLogger("bot-worker")
 
@@ -65,6 +66,9 @@ class BotOptions:
     # Hồ sơ Chromium đã đăng nhập tài khoản Google của bot (login.sh). Meet chặn
     # khách ẩn danh dùng trình duyệt tự động, nên chạy thật cần hồ sơ này.
     profile_dir: Path | None = None
+    # Nghe "bot ơi …" bằng giọng và trả lời qua mic ảo (app/voice.py). Bật thì bot
+    # xin quyền micrô, vào phòng ở trạng thái tắt mic, chỉ bật đúng lúc nói.
+    voice: bool = False
 
 
 @dataclass
@@ -100,6 +104,8 @@ LABEL_NO_DEVICES = [
     "Continue without microphone",
     "Tiếp tục mà không có micrô và máy ảnh",
 ]
+LABEL_MIC_OFF = ["Turn off microphone", "Tắt micrô"]
+LABEL_MIC_ON = ["Turn on microphone", "Bật micrô"]
 
 
 def with_english_ui(url: str) -> str:
@@ -138,6 +144,7 @@ class MeetBot:
         on_status: Callable[[Status, str | None], Awaitable[None]] | None = None,
         stop_event: asyncio.Event | None = None,
         ask: Callable[[str, str], Awaitable[str | None]] | None = None,
+        voice_client: VoiceClient | None = None,
     ) -> None:
         self.join_url = join_url
         self.output = output
@@ -149,6 +156,10 @@ class MeetBot:
         self.chat: MeetChat | None = None
         self._chat_errors = 0
         self._shot = 0
+        # Nói bằng giọng cần cả nơi hỏi (Core) lẫn ai-service (chép lời, đọc chữ).
+        self.voice_client = voice_client if (self.options.voice and ask) else None
+        self.voice: VoiceAssistant | None = None
+        self.page: Page | None = None
 
     async def _status(self, status: Status, detail: str | None = None) -> None:
         log.info("Bot %s%s", status.value, f": {detail}" if detail else "")
@@ -204,8 +215,12 @@ class MeetBot:
             "--disable-sync",
         ]
         # Không cấp quyền mic/camera: bot chỉ nghe, Meet sẽ hỏi "tiếp tục không
-        # có mic và camera".
-        context_opts = {"locale": "en-US", "viewport": {"width": 1280, "height": 800}}
+        # có mic và camera". Chế độ giọng nói thì cấp mic (nguồn mặc định là
+        # monitor của loa ảo mm_voice, xem entrypoint.sh), không cấp camera.
+        context_opts: dict = {"locale": "en-US", "viewport": {"width": 1280, "height": 800}}
+        if self.voice_client:
+            args.append("--use-fake-ui-for-media-stream")
+            context_opts["permissions"] = ["microphone"]
         async with async_playwright() as pw:
             if self.options.profile_dir:
                 context = await pw.chromium.launch_persistent_context(
@@ -221,6 +236,7 @@ class MeetBot:
 
     async def _session(self, context: BrowserContext) -> RecordingResult:
         page = context.pages[0] if context.pages else await context.new_page()
+        self.page = page
         await page.add_init_script(RECORDER_JS)
 
         await self._status(Status.JOINING)
@@ -236,9 +252,12 @@ class MeetBot:
             await self._debug(page, "recording")
             if self.ask:
                 self.chat = MeetChat(page, self.ask, self.options.name, self.options.debug_dir)
+            await self._start_voice()
             reason, stats = await self._watch(page, started, recorder)
             await _click_first(page, LABEL_LEAVE, timeout=3000)
         finally:
+            if self.voice:
+                await self.voice.stop()
             if self.chat:
                 await self.chat.close()
             await self._stop_recording(recorder)
@@ -255,7 +274,11 @@ class MeetBot:
             await self._debug(page, "blocked")
             raise JoinError("Meet từ chối khách này (You can't join this video call)")
 
-        await _click_first(page, LABEL_NO_DEVICES, timeout=3000)
+        if self.voice_client:
+            # Có quyền mic: vào phòng với mic tắt, chỉ bật khi trả lời.
+            await _click_first(page, LABEL_MIC_OFF, timeout=3000)
+        else:
+            await _click_first(page, LABEL_NO_DEVICES, timeout=3000)
         await page.wait_for_timeout(1000)
 
         # Khách ẩn danh phải nhập tên; đã đăng nhập thì Meet dùng tên tài khoản.
@@ -301,6 +324,40 @@ class MeetBot:
             await page.wait_for_timeout(1000)
         await self._debug(page, "admission-timeout")
         raise JoinError("Chờ chủ phòng duyệt quá lâu")
+
+    async def set_mic(self, on: bool) -> None:
+        """Bật/tắt mic trong Meet; không thấy nút thì dùng phím tắt Ctrl+D."""
+        page = self.page
+        if not page:
+            return
+        if await _click_first(page, LABEL_MIC_ON if on else LABEL_MIC_OFF, timeout=1500):
+            if on:
+                # Meet cần một chút để mở lại luồng mic, không thì mất chữ đầu.
+                await page.wait_for_timeout(400)
+            return
+        # Không thấy nút cần bấm: hoặc đã đúng trạng thái, hoặc Meet đổi nhãn.
+        other = LABEL_MIC_OFF if on else LABEL_MIC_ON
+        if not any([await page.get_by_role("button", name=re.compile(rf"^{re.escape(t)}", re.IGNORECASE)).count() for t in other]):
+            await page.keyboard.press("Control+d")
+
+    async def _start_voice(self) -> None:
+        if not self.voice_client or not self.ask:
+            return
+        await self.set_mic(False)  # phòng khi Meet bật lại mic lúc được duyệt vào
+        hooks = VoiceHooks(
+            ask=self.ask,
+            transcribe=self.voice_client.transcribe,
+            tts=self.voice_client.tts,
+            play=play_wav,
+            set_mic=self.set_mic,
+            post_chat=self.chat.send if self.chat else None,
+        )
+        self.voice = VoiceAssistant(hooks)
+        try:
+            await self.voice.start(self.options.pulse_source)
+        except Exception as err:  # noqa: BLE001 - không nghe được giọng thì vẫn ghi âm bình thường
+            log.warning("Không bật được chế độ hỏi bằng giọng nói: %s", str(err)[:200])
+            self.voice = None
 
     async def _poll_chat(self) -> None:
         """Đọc chat mỗi nhịp; lỗi chỉ ghi log (vài lần đầu), không ảnh hưởng ghi âm."""

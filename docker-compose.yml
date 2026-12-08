@@ -351,6 +351,11 @@ services:
       # Đọc chat Meet, trả lời khi được gọi ("@bot …", "bot ơi …") bằng tài liệu
       # và các cuộc họp cùng dự án mà người mời bot được xem. 0 là tắt.
       BOT_CHAT_ENABLED: ${BOT_CHAT_ENABLED:-1}
+      # Hỏi bằng giọng ("bot ơi …"): bot chép lời qua ai-service, trả lời bằng
+      # giọng (FPT TTS) qua mic ảo và gửi kèm vào chat. 0 là tắt.
+      BOT_VOICE_ENABLED: ${BOT_VOICE_ENABLED:-1}
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:-}
     volumes:
       - bot-profile:/profile
 

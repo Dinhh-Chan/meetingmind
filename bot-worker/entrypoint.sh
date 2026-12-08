@@ -31,6 +31,11 @@ fi
 pulseaudio --daemonize=yes --exit-idle-time=-1 --disallow-exit --log-target=stderr >/dev/null 2>&1 || true
 pactl load-module module-null-sink sink_name=mm_null sink_properties=device.description=MeetingMindNull >/dev/null 2>&1 || true
 pactl set-default-sink mm_null >/dev/null 2>&1 || true
+# Mic ảo cho bot nói: bot phát giọng đọc vào loa ảo mm_voice, Chrome lấy
+# monitor của nó làm micrô. Tách riêng mm_null nên bản ghi cuộc họp (thu từ
+# mm_null) không lẫn giọng bot, và bot không tự nghe lại chính mình.
+pactl load-module module-null-sink sink_name=mm_voice sink_properties=device.description=MeetingMindVoice >/dev/null 2>&1 || true
+pactl set-default-source mm_voice.monitor >/dev/null 2>&1 || true
 # Loa ảo không "ngủ" khi im lặng: bot ghi từ monitor của nó, ngủ thì các khoảng
 # lặng bị bỏ khỏi bản ghi và mốc thời gian transcript lệch so với cuộc họp.
 pactl unload-module module-suspend-on-idle >/dev/null 2>&1 || true

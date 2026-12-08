@@ -12,7 +12,7 @@ import tempfile
 import threading
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from app.api.api_knowledge import require_internal_token
@@ -153,3 +153,23 @@ def live_window(body: LiveUtteranceRequest) -> LiveWindowResponse:
         segments=[LiveSegment(start=a, end=b, text=text) for a, b, text in segments],
         seconds=round(len(audio) / voice.SAMPLE_RATE, 2),
     )
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1500)
+    # Trống thì dùng AI_TTS_VOICE.
+    voice: str | None = Field(default=None, max_length=50)
+
+
+@router.post("/tts", response_class=Response, responses={200: {"content": {"audio/wav": {}}}})
+def tts(body: TtsRequest) -> Response:
+    """Đọc câu trả lời của bot thành WAV (bot nói trong Google Meet)."""
+    from app.worker import tts as tts_worker
+
+    if not body.text.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Không có chữ để đọc")
+    try:
+        audio = tts_worker.synthesize(body.text, body.voice)
+    except tts_worker.TtsError as err:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(err)) from None
+    return Response(content=audio, media_type="audio/wav")

@@ -1,0 +1,314 @@
+"""Hỏi bot bằng giọng nói trong Google Meet, bot trả lời bằng giọng.
+
+Luồng: nghe âm thanh cuộc họp (monitor của loa ảo mm_null, chính nguồn đang ghi
+âm) → cắt thành từng câu theo năng lượng → chép lời bằng phiên âm trực tiếp của
+ai-service (GPU) → câu có "bot ơi" / "trợ lý ơi" thì hỏi Core như câu hỏi chat →
+đọc câu trả lời bằng FPT TTS (qua ai-service), phát vào mic ảo mm_voice, bật mic
+trong Meet đúng lúc nói rồi tắt. Câu trả lời cũng được gửi vào chat để ai nghe
+sót còn đọc lại được, kèm nguồn.
+
+Phải gọi kèm "ơi" ("bot ơi", "trợ lý ơi") mới tính: chỉ "bot" thì cuộc họp bàn
+về bot cũng thành câu hỏi. Lỗi ở đây chỉ ghi log, không làm hỏng phiên ghi âm.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import logging
+import math
+import os
+import re
+import time
+import unicodedata
+import wave
+from array import array
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+log = logging.getLogger("bot-worker")
+
+SAMPLE_RATE = 16_000
+FRAME_MS = 30
+FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * 2  # s16le mono
+
+ACK = "Dạ, mình nghe đây."
+NO_ANSWER = "Xin lỗi, mình chưa trả lời được lúc này."
+# Gọi "bot ơi" rồi ngừng: câu nói kế tiếp trong ngần ấy giây là câu hỏi.
+FOLLOW_UP_S = 10
+# Đọc tối đa ngần ấy ký tự; phần còn lại (và nguồn) xem trong chat.
+MAX_SPOKEN = 600
+RATE_LIMIT = 4
+RATE_WINDOW_S = 60
+
+
+def _fold(text: str) -> str:
+    text = unicodedata.normalize("NFD", text.casefold()).replace("đ", "d")
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+
+
+# Whisper hay viết "bot" thành "bốt", "bót", "Bob", "bọt"; bỏ dấu thì gần hết về "bot".
+_WAKE = re.compile(r"(?<![\w])(?:bot|bob|bop|bots|robot|tro ly|meeting ?mind)\s*(?:oi|a oi)(?![\w])[\s,.:;!?-]*")
+# Câu gọi phải nằm ở đầu câu nói (cho phép vài chữ thừa như "ờ", "này").
+_WAKE_WITHIN = 25
+
+
+def detect_wake(text: str) -> str | None:
+    """Câu hỏi sau câu gọi bot; "" nếu chỉ gọi; None nếu không gọi bot."""
+    raw = unicodedata.normalize("NFC", text or "").strip()
+    folded = _fold(raw)
+    m = _WAKE.search(folded)
+    if not m or m.start() > _WAKE_WITHIN:
+        return None
+    rest = raw[m.end():] if len(folded) == len(raw) else folded[m.end():]
+    return rest.strip(" ,.:;!?-").strip()
+
+
+def spoken_text(answer: str) -> str:
+    """Phần đọc thành tiếng: bỏ dòng nguồn (đã có trong chat), gạch đầu dòng, cắt gọn."""
+    lines = [ln.strip() for ln in answer.splitlines() if ln.strip() and not ln.strip().startswith("Nguồn:")]
+    text = ". ".join(ln.lstrip("-•* ").rstrip(".:;") for ln in lines)
+    if len(text) > MAX_SPOKEN:
+        cut = text.rfind(" ", 0, MAX_SPOKEN)
+        text = text[: cut if cut > 0 else MAX_SPOKEN] + ". Phần còn lại mình gửi trong chat."
+    return text
+
+
+def to_wav(pcm: bytes) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def _rms(frame: bytes) -> float:
+    samples = array("h", frame)
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+
+class Segmenter:
+    """Cắt luồng PCM thành từng câu theo năng lượng, ngưỡng thích nghi với tiếng nền.
+
+    Chỉ để bắt câu gọi bot và câu hỏi ngắn; bản chép lời chính thức vẫn làm trên
+    cả bản ghi sau cuộc họp.
+    """
+
+    def __init__(
+        self,
+        min_rms: float = 350,
+        ratio: float = 3.0,
+        end_silence_ms: int = 700,
+        min_ms: int = 500,
+        max_ms: int = 12_000,
+        pre_ms: int = 240,
+    ) -> None:
+        self.min_rms = min_rms
+        self.ratio = ratio
+        self.end_frames = end_silence_ms // FRAME_MS
+        self.min_frames = min_ms // FRAME_MS
+        self.max_frames = max_ms // FRAME_MS
+        self.pre: deque[bytes] = deque(maxlen=pre_ms // FRAME_MS)
+        self.floor = min_rms / ratio
+        self.frames: list[bytes] = []
+        self.voiced = 0
+        self.silent = 0
+
+    def feed(self, frame: bytes) -> bytes | None:
+        level = _rms(frame)
+        threshold = max(self.min_rms, self.floor * self.ratio)
+        loud = level >= threshold
+        if not self.frames:
+            if loud:
+                self.frames = [*self.pre, frame]
+                self.voiced, self.silent = 1, 0
+            else:
+                # Tiếng nền đổi chậm: trung bình trượt khi không ai nói.
+                self.floor = 0.95 * self.floor + 0.05 * level
+                self.pre.append(frame)
+            return None
+        self.frames.append(frame)
+        if loud:
+            self.voiced += 1
+            self.silent = 0
+        else:
+            self.silent += 1
+        if self.silent >= self.end_frames or len(self.frames) >= self.max_frames:
+            frames, voiced = self.frames, self.voiced
+            self.frames, self.voiced, self.silent = [], 0, 0
+            self.pre.clear()
+            if voiced >= self.min_frames // 2 and len(frames) >= self.min_frames:
+                return b"".join(frames)
+        return None
+
+
+class VoiceClient:
+    """Gọi ai-service: chép lời một câu, đọc chữ thành WAV."""
+
+    def __init__(self, base_url: str | None = None, token: str | None = None) -> None:
+        import httpx
+
+        self.http = httpx.AsyncClient(
+            base_url=(base_url or os.environ.get("AI_SERVICE_URL", "http://ai-service:8000")).rstrip("/"),
+            headers={"X-Internal-Token": token or os.environ.get("AI_INTERNAL_TOKEN", "")},
+            timeout=30,
+        )
+
+    async def transcribe(self, pcm: bytes) -> str:
+        body = {"audio": base64.b64encode(to_wav(pcm)).decode(), "language": "vi"}
+        res = await self.http.post("/internal/voice/live-window", json=body)
+        res.raise_for_status()
+        return " ".join(s["text"].strip() for s in res.json().get("segments", []) if s.get("text")).strip()
+
+    async def tts(self, text: str) -> bytes:
+        res = await self.http.post("/internal/voice/tts", json={"text": text})
+        res.raise_for_status()
+        return res.content
+
+    async def close(self) -> None:
+        await self.http.aclose()
+
+
+@dataclass
+class VoiceHooks:
+    """Những việc phụ thuộc Meet/âm thanh, tách ra để test được."""
+
+    ask: Callable[[str, str], Awaitable[str | None]]
+    transcribe: Callable[[bytes], Awaitable[str]]
+    tts: Callable[[str], Awaitable[bytes]]
+    play: Callable[[bytes], Awaitable[None]]
+    set_mic: Callable[[bool], Awaitable[None]]
+    post_chat: Callable[[str], Awaitable[None]] | None = None
+
+
+class VoiceAssistant:
+    def __init__(self, hooks: VoiceHooks) -> None:
+        self.hooks = hooks
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=4)
+        self.awaiting_until = 0.0
+        self.asked_at: list[float] = []
+        self.speak_lock = asyncio.Lock()
+        # Đang nói (và một chút sau đó): câu nghe được có thể là tiếng bot vọng lại
+        # từ loa của người khác, bỏ qua.
+        self.speaking = False
+        self.quiet_until = 0.0
+        self.tasks: list[asyncio.Task] = []
+        self.proc: asyncio.subprocess.Process | None = None
+
+    # ----------------------------------------------------------- âm thanh vào
+
+    async def start(self, source: str = "mm_null.monitor") -> None:
+        self.proc = await asyncio.create_subprocess_exec(
+            "parec",
+            f"--device={source}",
+            "--format=s16le",
+            f"--rate={SAMPLE_RATE}",
+            "--channels=1",
+            "--raw",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        self.tasks = [asyncio.create_task(self._listen()), asyncio.create_task(self._work())]
+        log.info("Đang nghe câu gọi bot bằng giọng nói (\"bot ơi …\")")
+
+    async def _listen(self) -> None:
+        segmenter = Segmenter()
+        assert self.proc and self.proc.stdout
+        while True:
+            try:
+                frame = await self.proc.stdout.readexactly(FRAME_BYTES)
+            except asyncio.IncompleteReadError:
+                log.warning("Luồng âm thanh để nghe câu gọi bot đã dừng")
+                return
+            utterance = segmenter.feed(frame)
+            if utterance and (self.speaking or time.monotonic() < self.quiet_until):
+                continue
+            if utterance:
+                if self.queue.full():
+                    # Không kịp chép lời: bỏ câu cũ nhất, giữ câu mới (thường là câu hỏi).
+                    self.queue.get_nowait()
+                self.queue.put_nowait(utterance)
+
+    async def _work(self) -> None:
+        while True:
+            pcm = await self.queue.get()
+            try:
+                text = await self.hooks.transcribe(pcm)
+                if text:
+                    await self.on_text(text)
+            except Exception as err:  # noqa: BLE001 - một câu lỗi không được dừng việc nghe
+                log.warning("Xử lý câu nói lỗi: %s", str(err)[:200])
+
+    # ------------------------------------------------------- hiểu và trả lời
+
+    async def on_text(self, text: str) -> None:
+        question = detect_wake(text)
+        if question is None:
+            if time.monotonic() < self.awaiting_until:
+                self.awaiting_until = 0.0
+                await self._answer(text)
+            return
+        if len(question.split()) < 2:
+            # Chỉ gọi tên: đáp lại rồi chờ câu hỏi ở câu nói kế tiếp.
+            await self.say(ACK)
+            self.awaiting_until = time.monotonic() + FOLLOW_UP_S
+            return
+        self.awaiting_until = 0.0
+        await self._answer(question)
+
+    def _allow(self) -> bool:
+        now = time.monotonic()
+        self.asked_at = [t for t in self.asked_at if now - t < RATE_WINDOW_S]
+        if len(self.asked_at) >= RATE_LIMIT:
+            return False
+        self.asked_at.append(now)
+        return True
+
+    async def _answer(self, question: str) -> None:
+        if not self._allow():
+            log.info("Bỏ câu hỏi giọng nói: quá %d câu/phút", RATE_LIMIT)
+            return
+        log.info("Câu hỏi giọng nói (%d ký tự)", len(question))
+        answer = await self.hooks.ask(question, "giọng nói")
+        if self.hooks.post_chat and answer:
+            await self.hooks.post_chat(f'Trả lời câu hỏi bằng giọng nói "{question[:120]}": {answer}')
+        await self.say(spoken_text(answer) if answer else NO_ANSWER)
+
+    async def say(self, text: str) -> None:
+        async with self.speak_lock:
+            audio = await self.hooks.tts(text)
+            self.speaking = True
+            try:
+                await self.hooks.set_mic(True)
+                await self.hooks.play(audio)
+            finally:
+                await self.hooks.set_mic(False)
+                self.speaking = False
+                self.quiet_until = time.monotonic() + 1.0
+
+    async def stop(self) -> None:
+        for task in self.tasks:
+            task.cancel()
+        if self.proc and self.proc.returncode is None:
+            self.proc.kill()
+            await self.proc.wait()
+
+
+async def play_wav(audio: bytes, sink: str = "mm_voice") -> None:
+    """Phát WAV vào loa ảo mm_voice; Chrome lấy monitor của nó làm micrô."""
+    proc = await asyncio.create_subprocess_exec(
+        "paplay",
+        f"--device={sink}",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, err = await proc.communicate(audio)
+    if proc.returncode:
+        raise RuntimeError(f"paplay lỗi (mã {proc.returncode}): {err.decode(errors='replace')[:200]}")
