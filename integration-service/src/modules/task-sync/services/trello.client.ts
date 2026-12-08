@@ -5,6 +5,13 @@ import {
     TrelloConfig,
 } from "../common/config";
 import { hasMarkerLine } from "../common/format";
+import {
+    matchStatusLists,
+    STATUS_LIST_NAMES,
+    TaskStatus,
+    TrelloAction,
+    TrelloCardState,
+} from "../common/trello-sync";
 import { ProviderError, shortDetail } from "../common/provider-error";
 import { HttpClient, HttpRequestOptions } from "./http-client.service";
 
@@ -23,6 +30,13 @@ interface TrelloList {
     name: string;
 }
 
+export interface StatusLists {
+    boardId: string;
+    lists: Partial<Record<TaskStatus, string>>;
+}
+
+const CARD_FIELDS = "name,desc,due,dueComplete,idList,closed";
+
 export interface CreateTrelloCardInput {
     listId: string;
     name: string;
@@ -35,6 +49,7 @@ export interface CreateTrelloCardInput {
 export class TrelloClient {
     /** Giữ promise thay vì giá trị: hai tin đến cùng lúc không tạo hai list. */
     private listIdPromise?: Promise<string>;
+    private statusListsPromise?: Promise<StatusLists>;
 
     constructor(
         private readonly http: HttpClient,
@@ -93,6 +108,99 @@ export class TrelloClient {
         });
     }
 
+    /** Thẻ hiện tại; thẻ đã bị xoá hẳn thì null. */
+    async getCard(cardId: string): Promise<TrelloCardState | null> {
+        try {
+            return await this.call<TrelloCardState>(`/cards/${cardId}`, {
+                query: { fields: CARD_FIELDS },
+            });
+        } catch (err) {
+            if (err instanceof ProviderError && err.status === 404) {
+                return null;
+            }
+            throw err;
+        }
+    }
+
+    updateCard(
+        cardId: string,
+        update: Record<string, unknown>,
+    ): Promise<TrelloCardState> {
+        return this.call<TrelloCardState>(`/cards/${cardId}`, {
+            method: "PUT",
+            body: update,
+        });
+    }
+
+    /**
+     * Hoạt động updateCard trên board, cũ trước mới sau. `since` là ID hoạt động
+     * (lấy các hoạt động sau nó) hoặc mốc thời gian ISO.
+     */
+    async boardActions(
+        boardId: string,
+        options: { since?: string; limit?: number } = {},
+    ): Promise<TrelloAction[]> {
+        const actions = await this.call<TrelloAction[]>(
+            `/boards/${boardId}/actions`,
+            {
+                query: {
+                    filter: "updateCard",
+                    limit: options.limit ?? 1000,
+                    fields: "type,date,data,idMemberCreator",
+                    memberCreator_fields: "fullName,username",
+                    ...(options.since ? { since: options.since } : {}),
+                },
+            },
+        );
+        // Trello trả mới trước; `since` không gồm chính hoạt động đó nhưng lọc cho chắc.
+        return (actions ?? []).filter((a) => a.id !== options.since).reverse();
+    }
+
+    /**
+     * Cột của từng trạng thái trên board: list nhận thẻ là "todo", các cột còn
+     * lại tìm theo tên, chưa có thì tạo (In Progress, Blocked, Done).
+     */
+    resolveStatusLists(): Promise<StatusLists> {
+        this.statusListsPromise ??= this.findOrCreateStatusLists().catch(
+            (err) => {
+                this.statusListsPromise = undefined;
+                throw err;
+            },
+        );
+        return this.statusListsPromise;
+    }
+
+    /** Quên các cột đã tra (người dùng đổi tên/xoá list): lần sau tra lại. */
+    forgetStatusLists() {
+        this.statusListsPromise = undefined;
+    }
+
+    private async findOrCreateStatusLists(): Promise<StatusLists> {
+        const cfg = this.requireConfig();
+        const intakeListId = await this.resolveListId();
+        const boardId =
+            cfg.boardId ??
+            (
+                await this.call<{ idBoard: string }>(`/lists/${intakeListId}`, {
+                    query: { fields: "idBoard" },
+                })
+            ).idBoard;
+        const open = await this.call<TrelloList[]>(`/boards/${boardId}/lists`, {
+            query: { filter: "open", fields: "name" },
+        });
+        const lists = matchStatusLists(open ?? [], intakeListId);
+        for (const [status, name] of Object.entries(STATUS_LIST_NAMES)) {
+            if (!lists[status as TaskStatus]) {
+                const created = await this.call<TrelloList>("/lists", {
+                    method: "POST",
+                    body: { name, idBoard: boardId, pos: "bottom" },
+                });
+                lists[status as TaskStatus] = created.id;
+            }
+        }
+        return { boardId, lists };
+    }
+
     private async findOrCreateList(cfg: TrelloConfig): Promise<string> {
         const lists = await this.call<TrelloList[]>(
             `/boards/${cfg.boardId}/lists`,
@@ -125,6 +233,7 @@ export class TrelloClient {
         if (!res.ok) {
             throw new ProviderError(
                 `Trello trả lỗi ${res.status} (${method} ${path}): ${shortDetail(res.data)}`,
+                res.status,
             );
         }
         return res.data;

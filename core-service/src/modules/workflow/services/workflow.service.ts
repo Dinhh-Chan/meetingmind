@@ -59,9 +59,12 @@ import { ProcessingJobService } from "@module/processing-job/services/processing
 import { ClarificationRequestService } from "@module/clarification-request/services/clarification-request.service";
 import {
     EventType,
+    TaskExternalChangedPayload,
     TaskSyncCompletedPayload,
     TaskSyncRequestedPayload,
+    TaskUpdatedPayload,
 } from "@module/messaging/common/constant";
+import { describeExternalChange, externalPatch, isStale, TaskState } from "../common/external-change";
 import { OutboxService } from "@module/messaging/services/outbox.service";
 import { SpeakerAliasService } from "@module/speaker-alias/services/speaker-alias.service";
 import { TranscriptSegmentService } from "@module/transcript-segment/services/transcript-segment.service";
@@ -1438,6 +1441,7 @@ export class WorkflowService {
         await this.actionItemService.updateById(null, task._id, {
             deletedAt: new Date(),
         } as never);
+        await this.requestTaskUpdate(task, true);
         return { _id: task._id };
     }
 
@@ -1479,6 +1483,9 @@ export class WorkflowService {
             update.description = patch.blockedReason;
         }
         const updated = await this.actionItemService.updateById(null, task._id, update);
+        if (planning || (patch.status && patch.status !== current.status)) {
+            await this.requestTaskUpdate(updated);
+        }
         if ("assigneeId" in update) {
             await this.activityLogService.record({
                 workspaceId: task.workspaceId,
@@ -1713,6 +1720,80 @@ export class WorkflowService {
             workspaceId: meeting.workspaceId,
             payload: body,
         });
+    }
+
+    /**
+     * Task đã đẩy ra Trello (task từ đề xuất đã duyệt) vừa đổi: báo integration-service
+     * cập nhật thẻ. Gửi cả khi chưa có liên kết (thẻ có thể đang được tạo);
+     * integration-service bỏ qua task không có thẻ.
+     */
+    private async requestTaskUpdate(task: ActionItem, deleted = false) {
+        if (!task?.reviewItemId) return;
+        const body: TaskUpdatedPayload = {
+            actionItemId: task._id,
+            changedAt: new Date(deleted ? Date.now() : ((task as TaskState).updatedAt ?? Date.now())).toISOString(),
+            ...(deleted ? { deleted: true } : {}),
+            task: {
+                title: task.title,
+                status: task.status,
+                deadline: task.deadline ? new Date(task.deadline).toISOString() : null,
+                assigneeName: task.assigneeId ? await this.nameOf(task.assigneeId) : null,
+                priority: task.priority,
+            },
+        };
+        await this.outboxService.emit({
+            aggregateType: "action_item",
+            aggregateId: task._id,
+            eventType: EventType.TASK_UPDATED,
+            workspaceId: task.workspaceId,
+            payload: body,
+        });
+    }
+
+    /**
+     * Thẻ Trello liên kết vừa được sửa (kéo sang cột khác, đổi tên, đổi hạn): ghi
+     * vào task. Không phát lại task.updated: thẻ đã đúng như vậy rồi.
+     */
+    async onTaskExternalChanged(payload: TaskExternalChangedPayload) {
+        const task = await this.actionItemService.getOne(null, {
+            _id: payload.actionItemId,
+            deletedAt: null,
+        });
+        if (!task) {
+            this.logger.warn(`Thay đổi từ ${payload.provider} cho task không tồn tại ${payload.actionItemId}`);
+            return;
+        }
+        if (isStale(task, payload.changedAt)) {
+            this.logger.log(
+                `Bỏ thay đổi từ ${payload.provider} cho task ${task._id}: task đã sửa trong MeetingMind sau đó`,
+            );
+            return;
+        }
+        const patch = externalPatch(task, payload.changes ?? {});
+        if (!patch) return;
+        const updated = await this.actionItemService.updateById(null, task._id, patch as never);
+        await this.activityLogService.record({
+            workspaceId: task.workspaceId,
+            actorId: null,
+            type: ActivityType.TASK_EXTERNAL_UPDATED,
+            target: describeExternalChange(task.title, patch, payload.actor),
+            meetingId: task.meetingId,
+            projectId: task.projectId,
+        });
+        this.logger.log(`Task ${task._id} cập nhật từ ${payload.provider}: ${Object.keys(patch).join(", ")}`);
+        if (updated?.meetingId) {
+            await this.indexQuietly(`công việc ${task._id}`, async () => {
+                const meeting = await this.meetingService.getOne(null, {
+                    _id: updated.meetingId,
+                    deletedAt: null,
+                });
+                if (!meeting) return;
+                const review = updated.reviewItemId
+                    ? await this.reviewItemService.getById(null, updated.reviewItemId)
+                    : null;
+                await this.knowledgeIndexService.indexActionItem(meeting, updated, reviewExtraOf(review?.payload));
+            });
+        }
     }
 
     /** integration-service báo kết quả đồng bộ: lưu liên kết để giao diện hiện. */

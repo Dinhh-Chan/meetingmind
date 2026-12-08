@@ -179,6 +179,7 @@ const fullConfig = (
                   token: TRELLO_TOKEN,
                   listId: LIST_ID,
                   listName: DEFAULT_TRELLO_LIST_NAME,
+                  pollSeconds: 0,
                   ...overrides.trello,
               },
     telegram:
@@ -442,6 +443,8 @@ describe("TaskSyncService", () => {
                 listId: undefined,
                 boardId: "b",
                 listName: DEFAULT_TRELLO_LIST_NAME,
+                // Mặc định đọc thay đổi trên board mỗi 15 giây.
+                pollSeconds: 15,
             },
             telegram: { botToken: "x", chatId: undefined },
         });

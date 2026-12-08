@@ -112,6 +112,31 @@
         "results": "array · [{ provider: trello|telegram, status: synced|failed|skipped, externalId?, externalUrl?, error? }]"
       }
     },
+    "task.updated": {
+      "publisher": "core-service",
+      "consumer": "integration-service",
+      "queue": "integration.jobs.task-update",
+      "payload": {
+        "actionItemId": "string",
+        "changedAt": "string · ISO 8601, updatedAt của task",
+        "deleted": "boolean? · task bị xoá: lưu trữ thẻ",
+        "task": "{ title, status: todo|in_progress|blocked|done, deadline: ISO|null, assigneeName: string|null, priority }",
+        "_rule": "Ảnh chụp trạng thái hiện tại, không phải phần chênh. Chỉ gửi cho task sinh từ đề xuất đã duyệt; integration-service bỏ qua task chưa có thẻ."
+      }
+    },
+    "task.external.changed": {
+      "publisher": "integration-service",
+      "consumer": "core-service",
+      "queue": "core.events.task-external-changed",
+      "payload": {
+        "actionItemId": "string",
+        "provider": "trello",
+        "changedAt": "string · ISO 8601, lần sửa thẻ mới nhất",
+        "actor": "string? · tên người sửa trên Trello",
+        "changes": "{ title?, status?, deadline?: ISO (nửa đêm UTC của ngày hạn) | null }",
+        "_rule": "Chỉ các trường vừa đổi, lấy giá trị hiện tại của thẻ. Core bỏ qua nếu task đã sửa sau changedAt hoặc giá trị trùng, và không phát lại task.updated."
+      }
+    },
     "knowledge.index.requested": {
       "publisher": "core-service",
       "consumer": "ai-service (ai-worker)",

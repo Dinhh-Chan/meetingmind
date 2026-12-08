@@ -201,6 +201,11 @@ services:
       TRELLO_LIST_ID: ${TRELLO_LIST_ID:-}
       TRELLO_BOARD_ID: ${TRELLO_BOARD_ID:-}
       TRELLO_LIST_NAME: ${TRELLO_LIST_NAME:-}
+      # Đồng bộ hai chiều với thẻ đã tạo: list trên là cột Todo, thêm các list
+      # In Progress / Blocked / Done (tự tạo nếu chưa có). Kéo thẻ, đổi tên, đổi
+      # hạn trên Trello thì task đổi theo; đọc hoạt động board mỗi N giây
+      # (mặc định 15, 0 là tắt chiều Trello → MeetingMind).
+      TRELLO_POLL_SECONDS: ${TRELLO_POLL_SECONDS:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       # Bỏ trống thì tự dò chat gần nhất đã nhắn cho bot (getUpdates).
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}

@@ -6,6 +6,9 @@ export const TASK_SYNC_CONFIG = "TASK_SYNC_CONFIG";
 
 export const DEFAULT_TRELLO_LIST_NAME = "Việc từ cuộc họp";
 
+/** Đọc hoạt động trên board mỗi 15 giây nếu không cấu hình TRELLO_POLL_SECONDS. */
+export const DEFAULT_TRELLO_POLL_SECONDS = 15;
+
 export interface TrelloConfig {
     apiKey: string;
     token: string;
@@ -13,6 +16,11 @@ export interface TrelloConfig {
     listId?: string;
     boardId?: string;
     listName: string;
+    /**
+     * Chu kỳ đọc hoạt động trên board để nhận thay đổi người dùng làm trên
+     * Trello. 0 là tắt chiều Trello → MeetingMind.
+     */
+    pollSeconds: number;
 }
 
 export interface TelegramConfig {
@@ -32,6 +40,11 @@ export interface TaskSyncConfig {
 }
 
 const clean = (value?: string) => value?.trim() || undefined;
+
+const pollSeconds = (value?: number) =>
+    value === undefined || value === null || Number.isNaN(Number(value))
+        ? DEFAULT_TRELLO_POLL_SECONDS
+        : Math.max(0, Number(value));
 
 export function buildTaskSyncConfig(
     trello: Partial<Configuration["trello"]> = {},
@@ -57,6 +70,7 @@ export function buildTaskSyncConfig(
                       boardId: clean(trello.boardId),
                       listName:
                           clean(trello.listName) ?? DEFAULT_TRELLO_LIST_NAME,
+                      pollSeconds: pollSeconds(trello.pollSeconds),
                   }
                 : null,
         telegram: botToken

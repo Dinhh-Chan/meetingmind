@@ -26,7 +26,9 @@ export class TaskSyncConsumer {
         queue: `${CORE_EVENTS_QUEUE}.task-sync-completed`,
         queueOptions: { durable: true },
     })
-    async onTaskSyncCompleted(envelope: EventEnvelope<TaskSyncCompletedPayload>) {
+    async onTaskSyncCompleted(
+        envelope: EventEnvelope<TaskSyncCompletedPayload>,
+    ) {
         if (!(await this.dedup.claim(envelope.eventId, CONSUMER))) {
             return;
         }

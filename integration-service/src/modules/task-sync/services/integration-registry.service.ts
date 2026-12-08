@@ -148,6 +148,14 @@ export class IntegrationRegistryService implements OnApplicationBootstrap {
                     listId: cfg.listId ?? null,
                     boardId: cfg.boardId ?? null,
                     listName: cfg.listName,
+                    // Mốc đọc hoạt động trên board: giữ qua lần khởi động lại để
+                    // không bỏ sót thay đổi làm trên Trello lúc dịch vụ tắt.
+                    ...(existing?.config?.pollCursor
+                        ? {
+                              pollCursor: existing.config.pollCursor,
+                              pollBoardId: existing.config.pollBoardId,
+                          }
+                        : {}),
                 },
                 lastError: noTarget
                     ? "Thiếu TRELLO_LIST_ID hoặc TRELLO_BOARD_ID: không biết đặt thẻ vào list nào"

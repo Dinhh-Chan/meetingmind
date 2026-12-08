@@ -123,6 +123,8 @@ export interface Configuration {
         listId: string;
         boardId: string;
         listName: string;
+        /** Chu kỳ đọc hoạt động trên board (Trello → MeetingMind), 0 là tắt. */
+        pollSeconds: number;
     };
     /** Rỗng nghĩa là chưa cấu hình: thông báo Telegram được bỏ qua. */
     telegram: {
@@ -266,6 +268,8 @@ export default (): Configuration => {
         listId: getEnv("TRELLO_LIST_ID", ""),
         boardId: getEnv("TRELLO_BOARD_ID", ""),
         listName: getEnv("TRELLO_LIST_NAME", ""),
+        // Biến rỗng (compose truyền ${X:-}) tính như chưa đặt, không phải 0.
+        pollSeconds: Number(getEnv("TRELLO_POLL_SECONDS", "") || 15),
     };
 
     const telegram: Configuration["telegram"] = {

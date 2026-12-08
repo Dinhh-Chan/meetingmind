@@ -11,4 +11,5 @@ export enum ActivityType {
     RETENTION_CHANGED = "retention_changed",
     VOICE_REVIEWED = "voice_reviewed",
     TEMPLATE_CHANGED = "template_changed",
+    TASK_EXTERNAL_UPDATED = "task_external_updated",
 }

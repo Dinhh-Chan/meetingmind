@@ -28,6 +28,7 @@ import { MeetingRecordModule } from "@module/meeting-record/meeting-record.modul
 import { ClarificationRequestModule } from "@module/clarification-request/clarification-request.module";
 import { MinutesTemplateModule } from "@module/minutes-template/minutes-template.module";
 import { ProcessingJobModule } from "@module/processing-job/processing-job.module";
+import { TaskExternalConsumer } from "./consumers/task-external.consumer";
 import { TaskSyncConsumer } from "./consumers/task-sync.consumer";
 import { KnowledgeController } from "./controllers/knowledge.controller";
 import { WorkflowController } from "./controllers/workflow.controller";
@@ -67,6 +68,11 @@ import { WorkflowService } from "./services/workflow.service";
         MediaFileModule,
     ],
     controllers: [WorkflowController, KnowledgeController],
-    providers: [WorkflowService, KnowledgeService, TaskSyncConsumer],
+    providers: [
+        WorkflowService,
+        KnowledgeService,
+        TaskSyncConsumer,
+        TaskExternalConsumer,
+    ],
 })
 export class WorkflowModule {}
