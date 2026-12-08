@@ -22,6 +22,8 @@ from typing import Awaitable, Callable
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
+from app.chat import MeetChat
+
 log = logging.getLogger("bot-worker")
 
 RECORDER_JS = (Path(__file__).parent / "recorder.js").read_text(encoding="utf-8")
@@ -135,12 +137,17 @@ class MeetBot:
         options: BotOptions | None = None,
         on_status: Callable[[Status, str | None], Awaitable[None]] | None = None,
         stop_event: asyncio.Event | None = None,
+        ask: Callable[[str, str], Awaitable[str | None]] | None = None,
     ) -> None:
         self.join_url = join_url
         self.output = output
         self.options = options or BotOptions()
         self.on_status = on_status
         self.stop_event = stop_event or asyncio.Event()
+        # Có thì bot đọc chat Meet và trả lời khi được gọi (app/chat.py).
+        self.ask = ask
+        self.chat: MeetChat | None = None
+        self._chat_errors = 0
         self._shot = 0
 
     async def _status(self, status: Status, detail: str | None = None) -> None:
@@ -227,9 +234,13 @@ class MeetBot:
         try:
             await self._status(Status.RECORDING)
             await self._debug(page, "recording")
+            if self.ask:
+                self.chat = MeetChat(page, self.ask, self.options.name, self.options.debug_dir)
             reason, stats = await self._watch(page, started, recorder)
             await _click_first(page, LABEL_LEAVE, timeout=3000)
         finally:
+            if self.chat:
+                await self.chat.close()
             await self._stop_recording(recorder)
         total = self._recorded_bytes()
         duration_ms = int((time.monotonic() - started) * 1000)
@@ -291,6 +302,17 @@ class MeetBot:
         await self._debug(page, "admission-timeout")
         raise JoinError("Chờ chủ phòng duyệt quá lâu")
 
+    async def _poll_chat(self) -> None:
+        """Đọc chat mỗi nhịp; lỗi chỉ ghi log (vài lần đầu), không ảnh hưởng ghi âm."""
+        if not self.chat:
+            return
+        try:
+            await self.chat.poll()
+        except Exception as err:  # noqa: BLE001
+            self._chat_errors += 1
+            if self._chat_errors <= 3:
+                log.warning("Đọc chat Meet lỗi: %s", str(err)[:200])
+
     async def _watch(self, page: Page, started: float, recorder: asyncio.subprocess.Process) -> tuple[EndReason, dict]:
         alone_since: float | None = None
         stats: dict = {}
@@ -302,6 +324,7 @@ class MeetBot:
             elapsed = time.monotonic() - started
             if self.stop_event.is_set():
                 return EndReason.STOP_REQUESTED, stats
+            await self._poll_chat()
             if elapsed > self.options.max_duration_s:
                 return EndReason.MAX_DURATION, stats
             if await _has_text(page, TEXT_REMOVED):

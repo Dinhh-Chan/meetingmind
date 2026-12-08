@@ -67,6 +67,33 @@ class AskResponse(BaseModel):
     citations: List[Citation]
 
 
+class AnswerRequest(BaseModel):
+    """Hỏi một câu, không lưu hội thoại: bot trả lời trong chat Google Meet.
+
+    Không gắn với người hỏi nào trong lịch sử Tri thức; Core đã lọc meetingIds
+    theo quyền người mời bot và phạm vi dự án của cuộc họp.
+    """
+
+    workspaceId: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=1000)
+    meetingIds: List[str] = Field(default_factory=list, max_length=5000)
+
+    @field_validator("question")
+    @classmethod
+    def _question_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("question rỗng")
+        return value.strip()
+
+
+class AnswerResponse(BaseModel):
+    answer: str
+    list: Optional[List[str]] = None
+    insufficient: bool
+    model: str
+    citations: List[Citation]
+
+
 class SourceSummary(BaseModel):
     meetingId: str
     meetingTitle: Optional[str] = None

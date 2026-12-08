@@ -348,6 +348,9 @@ services:
       BOT_ALONE_TIMEOUT_S: 60
       # Ảnh chụp từng bước trong container, lấy ra bằng docker cp khi cần dò lỗi.
       BOT_DEBUG_DIR: /tmp/mm-bot/debug
+      # Đọc chat Meet, trả lời khi được gọi ("@bot …", "bot ơi …") bằng tài liệu
+      # và các cuộc họp cùng dự án mà người mời bot được xem. 0 là tắt.
+      BOT_CHAT_ENABLED: ${BOT_CHAT_ENABLED:-1}
     volumes:
       - bot-profile:/profile
 

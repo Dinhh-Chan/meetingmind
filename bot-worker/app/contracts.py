@@ -18,6 +18,9 @@ BOT_JOIN_REQUESTED = "bot.join.requested"
 BOT_STOP_REQUESTED = "bot.stop.requested"
 BOT_STATUS_CHANGED = "bot.status.changed"
 RECORDING_COMPLETED = "recording.completed"
+# Hỏi Core từ chat Meet; Core trả bot.chat.answered thẳng vào queue replyTo.
+BOT_CHAT_ASKED = "bot.chat.asked"
+BOT_CHAT_ANSWERED = "bot.chat.answered"
 
 RABBITMQ_URL = os.environ.get("MICROSERVICE_RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672")
 

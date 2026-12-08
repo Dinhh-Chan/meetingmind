@@ -137,6 +137,31 @@
         "_rule": "Chỉ các trường vừa đổi, lấy giá trị hiện tại của thẻ. Core bỏ qua nếu task đã sửa sau changedAt hoặc giá trị trùng, và không phát lại task.updated."
       }
     },
+    "bot.chat.asked": {
+      "publisher": "bot-worker",
+      "consumer": "core-service",
+      "queue": "core.events.bot-chat-asked",
+      "payload": {
+        "botSessionId": "string",
+        "meetingId": "string",
+        "questionId": "string",
+        "question": "string · đã bỏ phần gọi bot (\"@bot\", \"bot ơi\")",
+        "sender": "string? · tên người hỏi trên Meet, chỉ để ghi log",
+        "replyTo": "string · queue riêng (exclusive, auto-delete) của tiến trình bot-worker",
+        "_rule": "Core chỉ tra trong các cuộc họp cùng dự án mà người mời bot được xem (chat Meet ai trong phòng cũng đọc được), không lưu hội thoại; câu hỏi chờ quá 90 s thì bỏ."
+      }
+    },
+    "bot.chat.answered": {
+      "publisher": "core-service",
+      "consumer": "bot-worker",
+      "queue": "replyTo của bot.chat.asked (exchange mặc định)",
+      "payload": {
+        "botSessionId": "string",
+        "questionId": "string",
+        "answer": "string · chữ thuần, kèm dòng Nguồn",
+        "insufficient": "boolean"
+      }
+    },
     "knowledge.index.requested": {
       "publisher": "core-service",
       "consumer": "ai-service (ai-worker)",

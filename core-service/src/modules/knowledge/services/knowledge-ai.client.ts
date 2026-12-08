@@ -121,6 +121,25 @@ export class KnowledgeAiClient {
         };
     }
 
+    /** Hỏi một câu, không tạo hội thoại (bot trả lời trong chat Google Meet). */
+    async answer(body: {
+        workspaceId: string;
+        question: string;
+        meetingIds: string[];
+    }): Promise<KnowledgeAskResponse> {
+        const data = await this.post<Partial<KnowledgeAskResponse>>(
+            "/internal/knowledge/answer",
+            body,
+        );
+        return {
+            answer: typeof data?.answer === "string" ? data.answer : "",
+            list: Array.isArray(data?.list) ? data.list.map(String) : undefined,
+            insufficient: Boolean(data?.insufficient),
+            model: typeof data?.model === "string" ? data.model : "",
+            citations: Array.isArray(data?.citations) ? data.citations : [],
+        };
+    }
+
     async sources(body: {
         workspaceId: string;
         meetingIds: string[];

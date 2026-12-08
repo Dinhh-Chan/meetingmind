@@ -17,6 +17,8 @@ from typing import Any, Callable, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from app.schemas.sche_knowledge import (
+    AnswerRequest,
+    AnswerResponse,
     AskRequest,
     AskResponse,
     DeleteThreadResponse,
@@ -95,6 +97,19 @@ async def ask(body: AskRequest, qa: KnowledgeQA = Depends(get_qa)) -> dict:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Dịch vụ AI tạm thời không trả lời được") from None
     except Exception:  # noqa: BLE001 - database hỏng: báo rõ là tạm thời
         log.exception("Hỏi đáp lỗi")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, STORE_UNAVAILABLE) from None
+
+
+@router.post("/answer", response_model=AnswerResponse, response_model_exclude_none=True)
+async def answer(body: AnswerRequest, qa: KnowledgeQA = Depends(get_qa)) -> dict:
+    """Trả lời một câu, không tạo hay ghi hội thoại (bot trong chat Google Meet)."""
+    try:
+        return await qa.ask(body.workspaceId, body.question, body.meetingIds)
+    except KnowledgeError as err:
+        log.warning("Hỏi đáp (không lưu) lỗi: %s", err)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Dịch vụ AI tạm thời không trả lời được") from None
+    except Exception:  # noqa: BLE001
+        log.exception("Hỏi đáp (không lưu) lỗi")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, STORE_UNAVAILABLE) from None
 
 

@@ -1,5 +1,7 @@
 import { ApiError } from "@config/exception/api-error";
 import { ActionItemService } from "@module/action-item/services/action-item.service";
+import { BotSessionStatus } from "@module/bot-session/common/constant";
+import { BotSessionService } from "@module/bot-session/services/bot-session.service";
 import { DecisionService } from "@module/decision/services/decision.service";
 import {
     KnowledgeAiClient,
@@ -34,7 +36,13 @@ import { PermissionService } from "@module/permission/services/permission.servic
 import { ReviewItemService } from "@module/review-item/services/review-item.service";
 import { TranscriptVersionService } from "@module/transcript-version/services/transcript-version.service";
 import { WorkspaceMemberRole } from "@module/workspace-member/common/constant";
+import { BotChatAskedPayload } from "@module/messaging/common/constant";
 import { Injectable, Logger } from "@nestjs/common";
+import {
+    BOT_ANSWER_NO_ACCESS,
+    BOT_ANSWER_UNAVAILABLE,
+    formatBotAnswer,
+} from "../common/bot-chat";
 
 /**
  * Quyền đọc trọn nội dung đưa vào kho: transcript, biên bản đã duyệt, task.
@@ -95,6 +103,7 @@ export class KnowledgeService {
         private readonly meetingProcessingService: MeetingProcessingService,
         private readonly knowledgeIndexService: KnowledgeIndexService,
         private readonly knowledgeAiClient: KnowledgeAiClient,
+        private readonly botSessionService: BotSessionService,
     ) {}
 
     /* ------------------------------------------------------- hỏi đáp */
@@ -179,6 +188,72 @@ export class KnowledgeService {
             model: res.model,
             citations: enrichCitations(res.citations, meetingOf),
         };
+    }
+
+    /**
+     * Trả lời câu hỏi gửi bot trong khung chat Google Meet. Chat Meet ai trong
+     * phòng cũng đọc được (kể cả khách ngoài), nên chỉ tìm trong các cuộc họp
+     * CÙNG DỰ ÁN với cuộc họp đang ghi mà người mời bot được xem; cuộc họp
+     * không thuộc dự án nào thì chỉ tìm trong chính nó. Không lưu hội thoại.
+     *
+     * null: phiên bot không còn hợp lệ (đã rời phòng, sai cuộc họp) — không trả lời.
+     */
+    async answerForBot(
+        p: BotChatAskedPayload,
+    ): Promise<{ answer: string; insufficient: boolean } | null> {
+        const session = await this.botSessionService.getOne(null, {
+            _id: p.botSessionId,
+        });
+        if (
+            !session ||
+            session.meetingId !== p.meetingId ||
+            session.status !== BotSessionStatus.RECORDING
+        ) {
+            this.logger.warn(
+                `Bỏ câu hỏi chat của phiên bot không hợp lệ ${p.botSessionId}`,
+            );
+            return null;
+        }
+        const meeting = await this.meetingService.getOne(null, {
+            _id: session.meetingId,
+            deletedAt: null,
+        });
+        if (!meeting) return null;
+        const requesterId = session.requestedById || meeting.createdById;
+
+        let readable: Meeting[];
+        try {
+            readable = await this.readableMeetings(
+                requesterId,
+                meeting.workspaceId,
+            );
+        } catch {
+            return { answer: BOT_ANSWER_NO_ACCESS, insufficient: true };
+        }
+        const scoped = readable.filter((m) =>
+            meeting.projectId
+                ? m.projectId === meeting.projectId
+                : m._id === meeting._id,
+        );
+        try {
+            const res = await this.knowledgeAiClient.answer({
+                workspaceId: meeting.workspaceId,
+                question: p.question.trim().slice(0, 1000),
+                meetingIds: scoped.map((m) => m._id),
+            });
+            const checked = this.checkCitations(requesterId, res, scoped);
+            this.logger.log(
+                `Bot trả lời chat cuộc họp ${meeting._id}: ${scoped.length} cuộc họp trong phạm vi, ` +
+                    `${checked.insufficient ? "thiếu thông tin" : `${checked.citations.length} nguồn`}`,
+            );
+            return {
+                answer: formatBotAnswer(checked),
+                insufficient: checked.insufficient,
+            };
+        } catch (err) {
+            this.logger.warn(`Bot hỏi đáp lỗi: ${(err as Error).message}`);
+            return { answer: BOT_ANSWER_UNAVAILABLE, insufficient: true };
+        }
     }
 
     /* ------------------------------------------------------- hội thoại */

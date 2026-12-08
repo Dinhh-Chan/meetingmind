@@ -32,6 +32,8 @@ export enum EventType {
     BOT_STOP_REQUESTED = "bot.stop.requested",
     BOT_STATUS_CHANGED = "bot.status.changed",
     RECORDING_COMPLETED = "recording.completed",
+    BOT_CHAT_ASKED = "bot.chat.asked",
+    BOT_CHAT_ANSWERED = "bot.chat.answered",
     TASK_SYNC_REQUESTED = "task.sync.requested",
     TASK_SYNC_COMPLETED = "task.sync.completed",
     TASK_UPDATED = "task.updated",
@@ -216,6 +218,30 @@ export interface RecordingCompletedPayload {
     durationMs: number;
     sizeBytes: number;
     endReason: string;
+}
+
+/**
+ * Có người gọi bot trong khung chat Google Meet ("@bot …", "bot ơi …"). Hỏi
+ * kiểu RPC: Core trả `bot.chat.answered` thẳng vào queue `replyTo` của tiến
+ * trình bot-worker đang giữ phiên (queue riêng, tự xoá khi bot-worker tắt).
+ */
+export interface BotChatAskedPayload {
+    botSessionId: string;
+    meetingId: string;
+    /** Bot-worker dùng để ghép câu trả lời với câu hỏi. */
+    questionId: string;
+    question: string;
+    /** Tên người hỏi như Meet hiển thị, chỉ để ghi log. */
+    sender?: string;
+    replyTo: string;
+}
+
+export interface BotChatAnsweredPayload {
+    botSessionId: string;
+    questionId: string;
+    /** Chữ thuần để đăng vào chat Meet; bot-worker tự chia tin nếu dài. */
+    answer: string;
+    insufficient: boolean;
 }
 
 /**

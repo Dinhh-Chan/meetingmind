@@ -4,6 +4,7 @@ import { AgendaItemModule } from "@module/agenda-item/agenda-item.module";
 import { MeetingBotModule } from "@module/meeting-bot/meeting-bot.module";
 import { MeetingAccessModule } from "@module/meeting-access/meeting-access.module";
 import { DecisionModule } from "@module/decision/decision.module";
+import { BotSessionModule } from "@module/bot-session/bot-session.module";
 import { KnowledgeModule } from "@module/knowledge/knowledge.module";
 import { MediaFileModule } from "@module/media-file/media-file.module";
 import { MeetingMinutesModule } from "@module/meeting-minutes/meeting-minutes.module";
@@ -28,6 +29,7 @@ import { MeetingRecordModule } from "@module/meeting-record/meeting-record.modul
 import { ClarificationRequestModule } from "@module/clarification-request/clarification-request.module";
 import { MinutesTemplateModule } from "@module/minutes-template/minutes-template.module";
 import { ProcessingJobModule } from "@module/processing-job/processing-job.module";
+import { BotChatConsumer } from "./consumers/bot-chat.consumer";
 import { TaskExternalConsumer } from "./consumers/task-external.consumer";
 import { TaskSyncConsumer } from "./consumers/task-sync.consumer";
 import { KnowledgeController } from "./controllers/knowledge.controller";
@@ -65,6 +67,7 @@ import { WorkflowService } from "./services/workflow.service";
         MinutesTemplateModule,
         ProcessingJobModule,
         KnowledgeModule,
+        BotSessionModule,
         MediaFileModule,
     ],
     controllers: [WorkflowController, KnowledgeController],
@@ -73,6 +76,7 @@ import { WorkflowService } from "./services/workflow.service";
         KnowledgeService,
         TaskSyncConsumer,
         TaskExternalConsumer,
+        BotChatConsumer,
     ],
 })
 export class WorkflowModule {}

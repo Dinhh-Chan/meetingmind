@@ -76,3 +76,18 @@ def test_request_validation(client):
     # Lịch sử dài hơn 6 lượt: cắt bớt chứ không từ chối.
     long_history = {**ASK, "history": [{"role": "user", "content": f"câu {i}"} for i in range(10)]}
     assert client.post("/internal/knowledge/ask", json=long_history, headers=headers).status_code == 200
+
+
+def test_answer_does_not_create_thread(client):
+    """/answer (bot chat Meet) trả lời mà không ghi hội thoại nào."""
+    body = {"workspaceId": "ws", "question": "Hạn nộp báo cáo là khi nào?", "meetingIds": []}
+    assert client.post("/internal/knowledge/answer", json=body).status_code == 401
+    response = client.post("/internal/knowledge/answer", json=body, headers={"X-Internal-Token": TOKEN})
+    assert response.status_code == 200
+    assert response.json() == {"answer": INSUFFICIENT_ANSWER, "insufficient": True, "model": "none", "citations": []}
+    listed = client.post(
+        "/internal/knowledge/threads/list", json={"workspaceId": "ws", "userId": "u1"}, headers={"X-Internal-Token": TOKEN}
+    )
+    assert listed.status_code == 200 and listed.json() == []
+    blank = {**body, "question": "  "}
+    assert client.post("/internal/knowledge/answer", json=blank, headers={"X-Internal-Token": TOKEN}).status_code == 422
