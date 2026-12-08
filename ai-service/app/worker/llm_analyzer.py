@@ -18,6 +18,11 @@ này tự bóc, tự kiểm tra.
 
 Gọi theo luồng (stream): gọi thường thì cổng dịch vụ trả 524 khi mô hình suy
 luận quá lâu (gặp khi chạy thực nghiệm), luồng giữ kết nối sống bằng token suy luận.
+
+AI_LLM=anthropic: gọi Claude (AI_ANTHROPIC_MODEL, mặc định claude-haiku-5-5, rẻ
+nhất) qua SDK anthropic, key ở ANTHROPIC_API_KEY. DeepSeek-V4.1-Flash mất ~1 phút
+mỗi lần phân tích; Claude Haiku ở effort thấp trả trong vài giây. Claude lỗi thì
+thử AI_LLM_FALLBACK_MODEL của FPT nếu có AI_LLM_API_KEY.
 """
 
 import asyncio
@@ -87,6 +92,12 @@ class Settings:
     max_tokens: int = 32000
     timeout_s: float = 600.0
     temperature: float = 0.2
+    # "openai": API kiểu OpenAI ở base_url (FPT); "anthropic": Claude.
+    provider: str = "openai"
+    anthropic_model: str = "claude-haiku-5-5"
+    # low cho nhanh: trích việc từ transcript không cần suy luận sâu.
+    anthropic_effort: str = "low"
+    anthropic_max_tokens: int = 16000
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -99,6 +110,10 @@ class Settings:
             max_tokens=int(env("AI_LLM_MAX_TOKENS", str(cls.max_tokens))),
             timeout_s=float(env("AI_LLM_TIMEOUT_S", str(cls.timeout_s))),
             temperature=float(env("AI_LLM_TEMPERATURE", str(cls.temperature))),
+            provider="anthropic" if env("AI_LLM", "").lower() == "anthropic" else "openai",
+            anthropic_model=env("AI_ANTHROPIC_MODEL", cls.anthropic_model),
+            anthropic_effort=env("AI_ANTHROPIC_EFFORT", cls.anthropic_effort),
+            anthropic_max_tokens=int(env("AI_ANTHROPIC_MAX_TOKENS", str(cls.anthropic_max_tokens))),
         )
 
 
@@ -270,9 +285,15 @@ def normalize(
 
 
 class LlmAnalyzer:
-    def __init__(self, settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        anthropic_client: Any = None,
+    ) -> None:
         self.settings = settings or Settings.from_env()
         self._transport = transport
+        self._anthropic = anthropic_client
 
     async def analyze(
         self,
@@ -290,7 +311,7 @@ class LlmAnalyzer:
             return AnalysisResult(run_id=str(uuid.uuid4()), model="none")
 
         messages = build_messages(segments, language, template_sections, people)
-        models = [m for m in (self.settings.model, self.settings.fallback_model) if m]
+        attempts = self._attempts()
         errors: list[str] = []
         async with httpx.AsyncClient(
             base_url=self.settings.base_url,
@@ -299,9 +320,12 @@ class LlmAnalyzer:
             timeout=httpx.Timeout(180.0, connect=15.0),
             transport=self._transport,
         ) as client:
-            for model in models:
+            for provider, model in attempts:
                 try:
-                    content = await self._complete(client, model, messages)
+                    if provider == "anthropic":
+                        content = await self._complete_anthropic(model, messages)
+                    else:
+                        content = await self._complete(client, model, messages)
                     result = normalize(parse_json(content), segments, template_sections)
                 except (httpx.HTTPError, LlmError, asyncio.TimeoutError) as err:
                     reason = str(err) or type(err).__name__
@@ -317,6 +341,47 @@ class LlmAnalyzer:
                 )
                 return AnalysisResult(run_id=str(uuid.uuid4()), model=model, **result)
         raise LlmError("; ".join(errors))
+
+    def _attempts(self) -> list[tuple[str, str]]:
+        """Thứ tự (nhà cung cấp, model) để thử: hỏng cái trước thì sang cái sau."""
+        s = self.settings
+        if s.provider == "anthropic":
+            # Model chính của FPT chậm (~1 phút) nên chỉ lấy model dự phòng nhanh.
+            fallback = [("openai", s.fallback_model)] if s.api_key and s.fallback_model else []
+            return [("anthropic", s.anthropic_model)] + fallback
+        return [("openai", m) for m in (s.model, s.fallback_model) if m]
+
+    async def _complete_anthropic(self, model: str, messages: list[dict[str, str]]) -> str:
+        """Gọi Claude theo luồng (max_tokens lớn, gọi thường có thể quá giờ chờ của SDK)."""
+        import anthropic
+
+        if self._anthropic is None:
+            # Key lấy từ ANTHROPIC_API_KEY; SDK tự thử lại lỗi tạm (429, 5xx) 2 lần.
+            self._anthropic = anthropic.AsyncAnthropic()
+        system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+        conversation = [m for m in messages if m["role"] != "system"]
+
+        async def run():
+            async with self._anthropic.messages.stream(
+                model=model,
+                max_tokens=self.settings.anthropic_max_tokens,
+                system=system,
+                messages=conversation,
+                output_config={"effort": self.settings.anthropic_effort},
+            ) as stream:
+                return await stream.get_final_message()
+
+        try:
+            message = await asyncio.wait_for(run(), timeout=self.settings.timeout_s)
+        except anthropic.APIError as err:
+            raise LlmError(f"Claude: {type(err).__name__}: {str(err)[:300]}") from err
+        if message.stop_reason == "max_tokens":
+            raise LlmError("hết max_tokens trước khi trả xong JSON")
+        if message.stop_reason == "refusal":
+            category = getattr(message.stop_details, "category", None)
+            raise LlmError(f"Claude từ chối trả lời ({category})")
+        log.info("Claude %s: %d token vào, %d token ra", model, message.usage.input_tokens, message.usage.output_tokens)
+        return "".join(block.text for block in message.content if block.type == "text")
 
     async def _complete(self, client: httpx.AsyncClient, model: str, messages: list[dict[str, str]]) -> str:
         # Truyền luồng: mô hình suy luận có thể nghĩ hơn một phút trước khi ra

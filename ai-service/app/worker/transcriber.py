@@ -1,4 +1,4 @@
-"""Phiên âm. Bản stub để thông luồng; bản Whisper dùng khi bật AI_STT=whisper."""
+"""Phiên âm. Bản stub để thông luồng; AI_STT=whisper chạy Whisper trên máy, AI_STT=groq chạy Whisper trên Groq."""
 
 import logging
 import os
@@ -83,5 +83,14 @@ def get_transcriber() -> Transcriber:
     if engine == "whisper":
         from app.worker.whisper_transcriber import WhisperTranscriber
 
+        return WhisperTranscriber()
+    if engine == "groq":
+        # Whisper chạy trên Groq; tách người nói, nhận giọng, sửa từ vẫn chạy trên máy.
+        from app.worker.groq_whisper import GroqWhisper
+        from app.worker.whisper_transcriber import WhisperTranscriber
+
+        if os.environ.get("GROQ_API_KEY"):
+            return WhisperTranscriber(model=GroqWhisper())
+        log.warning("AI_STT=groq nhưng thiếu GROQ_API_KEY, chạy Whisper trên máy")
         return WhisperTranscriber()
     return StubTranscriber()

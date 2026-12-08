@@ -358,7 +358,7 @@ class WhisperTranscriber:
         dominant = next(iter(breakdown), base)
         return TranscriptResult(
             run_id=str(uuid.uuid4()),
-            model=f"faster-whisper/{s.model}" + ("+sherpa-onnx" if turns else ""),
+            model=getattr(self.model, "label", f"faster-whisper/{s.model}") + ("+sherpa-onnx" if turns else ""),
             segments=segments,
             language=dominant,
             languages=breakdown,

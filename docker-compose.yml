@@ -275,19 +275,27 @@ services:
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
       MINIO_USE_SSL: 0
-      # Phiên âm thật bằng faster-whisper; đổi AI_STT=stub để chạy nhanh khi
-      # không cần nội dung thật. Lần đầu tự tải model (small ~480 MB) về volume
-      # whisper-models. Model lớn hơn (medium, large-v3) nghe tiếng Việt tốt hơn
-      # nhưng chậm hơn nhiều trên CPU.
-      AI_STT: ${AI_STT:-whisper}
+      # Phiên âm: groq = Whisper large-v3 chạy trên Groq (bản ghi 20 phút ~25 s),
+      # cần GROQ_API_KEY trong .env (tạo ở console.groq.com); thiếu key thì tự chạy
+      # Whisper trên máy. whisper = faster-whisper trên máy: lần đầu tự tải model
+      # (small ~480 MB) về volume whisper-models, model lớn chậm nhiều trên CPU.
+      # stub = transcript giả để chạy nhanh khi không cần nội dung thật.
+      # Tách người nói, nhận giọng, sửa từ tiếng Việt luôn chạy trên máy.
+      AI_STT: ${AI_STT:-groq}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      AI_GROQ_MODEL: ${AI_GROQ_MODEL:-whisper-large-v3}
       AI_WHISPER_MODEL: ${AI_WHISPER_MODEL:-small}
       AI_WHISPER_DEVICE: ${AI_WHISPER_DEVICE:-cpu}
       AI_WHISPER_COMPUTE_TYPE: ${AI_WHISPER_COMPUTE_TYPE:-int8}
-      # Phân tích biên bản bằng LLM của FPT AI Factory (API kiểu OpenAI). Key
-      # đặt ở file .env cạnh file này (đã gitignore), docker compose tự đọc:
-      #   FPT_AI_API_KEY=sk-...
-      # Thiếu key thì worker tự lùi về stub. Lý do chọn model: llm_analyzer.py.
-      AI_LLM: ${AI_LLM:-fpt}
+      # Phân tích biên bản (tóm tắt, trích công việc): anthropic = Claude, key
+      # ANTHROPIC_API_KEY; fpt = LLM của FPT AI Factory (API kiểu OpenAI), key
+      # FPT_AI_API_KEY. Key đặt ở file .env cạnh file này (đã gitignore), docker
+      # compose tự đọc. Claude lỗi thì thử AI_LLM_FALLBACK_MODEL của FPT; thiếu
+      # key Claude thì dùng FPT; thiếu cả hai thì stub. Lý do chọn model: llm_analyzer.py.
+      AI_LLM: ${AI_LLM:-anthropic}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_ANTHROPIC_MODEL: ${AI_ANTHROPIC_MODEL:-claude-haiku-5-5}
+      AI_ANTHROPIC_EFFORT: ${AI_ANTHROPIC_EFFORT:-low}
       AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-https://token-api.fpt.ai/v1}
       AI_LLM_API_KEY: ${FPT_AI_API_KEY:-}
       AI_LLM_MODEL: ${AI_LLM_MODEL:-DeepSeek-V4.1-Flash}

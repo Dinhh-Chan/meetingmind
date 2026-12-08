@@ -1,7 +1,7 @@
 """Tóm tắt và trích xuất công việc.
 
-AI_LLM=fpt (hoặc openai) gọi LLM thật, xem llm_analyzer.py; mặc định là stub để
-thông luồng khi chưa có API key.
+AI_LLM=fpt (hoặc openai) gọi LLM thật, AI_LLM=anthropic gọi Claude, xem
+llm_analyzer.py; mặc định là stub để thông luồng khi chưa có API key.
 """
 
 import logging
@@ -86,10 +86,19 @@ class StubAnalyzer:
 
 def get_analyzer() -> Analyzer:
     engine = os.environ.get("AI_LLM", "stub").lower()
-    if engine in ("fpt", "openai"):
+    if engine == "anthropic":
         from app.worker.llm_analyzer import LlmAnalyzer, Settings
 
-        settings = Settings.from_env()
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            return LlmAnalyzer(Settings.from_env())
+        log.warning("AI_LLM=anthropic nhưng thiếu ANTHROPIC_API_KEY, dùng LLM của FPT")
+        engine = "fpt"
+    if engine in ("fpt", "openai"):
+        from dataclasses import replace
+
+        from app.worker.llm_analyzer import LlmAnalyzer, Settings
+
+        settings = replace(Settings.from_env(), provider="openai")
         if settings.api_key:
             return LlmAnalyzer(settings)
         # Máy dev chưa có key vẫn chạy được trọn luồng, chỉ là kết quả giả.

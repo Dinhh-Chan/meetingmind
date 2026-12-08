@@ -269,3 +269,111 @@ def test_danh_sach_nguoi_tham_du_dua_vao_prompt():
 def test_prompt_yeu_cau_tach_viec_theo_tung_nguoi():
     system = build_messages(SEGMENTS, "vi")[0]["content"]
     assert "Mỗi người một việc" in system
+
+
+# ---------- Claude (AI_LLM=anthropic) ----------
+# SDK anthropic thật, chỉ thay tầng mạng bằng httpx2.MockTransport.
+
+
+def claude_events(text: str, stop_reason: str = "end_turn", model: str = "claude-haiku-5-5") -> str:
+    events = [
+        {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": model,
+                                              "content": [], "stop_reason": None, "stop_sequence": None,
+                                              "usage": {"input_tokens": 900, "output_tokens": 0}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text[: len(text) // 2]}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text[len(text) // 2 :]}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None}, "usage": {"output_tokens": 300}},
+        {"type": "message_stop"},
+    ]
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e, ensure_ascii=False)}\n\n" for e in events)
+
+
+def claude_client(handler):
+    import anthropic
+    import httpx2
+
+    def wrapped(request):
+        status, text = handler(json.loads(request.content))
+        return httpx2.Response(status, text=text, headers={"content-type": "text/event-stream" if status == 200 else "application/json"})
+
+    return anthropic.AsyncAnthropic(
+        api_key="test",
+        max_retries=0,
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(wrapped)),
+    )
+
+
+def claude_settings(**kw) -> Settings:
+    return settings(provider="anthropic", **kw)
+
+
+def test_claude_tra_ket_qua_va_gui_dung_tham_so():
+    bodies = []
+
+    def handler(body):
+        bodies.append(body)
+        return 200, claude_events("```json\n" + json.dumps(GOOD, ensure_ascii=False) + "\n```")
+
+    result = run(LlmAnalyzer(claude_settings(), anthropic_client=claude_client(handler)))
+    assert result.model == "claude-haiku-5-5"
+    assert result.action_items[0]["assigneeHint"] == "Hùng"
+    body = bodies[0]
+    assert body["model"] == "claude-haiku-5-5"
+    assert body["output_config"] == {"effort": "low"}
+    assert body["stream"] is True
+    # Prompt hệ thống đi riêng, messages chỉ còn lượt user; không gửi temperature (Haiku 5.5 trả 400).
+    assert "thư ký cuộc họp" in body["system"]
+    assert [m["role"] for m in body["messages"]] == ["user"]
+    assert "temperature" not in body
+
+
+@pytest.mark.parametrize(
+    "status,text",
+    [
+        (200, claude_events('{"summ', stop_reason="max_tokens")),
+        (200, claude_events("", stop_reason="refusal")),
+        (529, json.dumps({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})),
+    ],
+    ids=["truncated", "refusal", "overloaded"],
+)
+def test_claude_loi_thi_sang_model_du_phong_cua_fpt(status, text):
+    def gateway(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["model"] == "backup"
+        return reply(json.dumps(GOOD, ensure_ascii=False))
+
+    analyzer = LlmAnalyzer(
+        claude_settings(),
+        transport=httpx.MockTransport(gateway),
+        anthropic_client=claude_client(lambda body: (status, text)),
+    )
+    assert run(analyzer).model == "backup"
+
+
+def test_claude_khong_co_key_fpt_thi_chi_thu_claude():
+    with pytest.raises(LlmError, match="claude-haiku-5-5"):
+        run(LlmAnalyzer(claude_settings(api_key=""), anthropic_client=claude_client(lambda body: (200, claude_events("", "refusal")))))
+
+
+def test_doc_cau_hinh_claude_tu_env(monkeypatch):
+    monkeypatch.setenv("AI_LLM", "anthropic")
+    monkeypatch.setenv("AI_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    s = Settings.from_env()
+    assert s.provider == "anthropic" and s.anthropic_model == "claude-sonnet-5-5" and s.anthropic_effort == "low"
+    monkeypatch.setenv("AI_LLM", "fpt")
+    assert Settings.from_env().provider == "openai"
+
+
+def test_get_analyzer_chon_claude_khi_co_key(monkeypatch):
+    from app.worker import analyzer
+
+    monkeypatch.setenv("AI_LLM", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert analyzer.get_analyzer().settings.provider == "anthropic"
+    # Thiếu key Claude: dùng LLM của FPT nếu có key FPT, không thì stub.
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.setenv("AI_LLM_API_KEY", "fpt")
+    assert analyzer.get_analyzer().settings.provider == "openai"
+    monkeypatch.delenv("AI_LLM_API_KEY")
+    assert isinstance(analyzer.get_analyzer(), analyzer.StubAnalyzer)
