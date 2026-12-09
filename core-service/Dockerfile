@@ -21,6 +21,8 @@ WORKDIR /app
 COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY [".sequelizerc", "./"]
 COPY ["sequelize", "./sequelize"]
+# Dữ liệu demo: docker compose exec -e SEED_DEMO=1 core-service npm run seed:demo
+COPY ["scripts", "./scripts"]
 
 # Remove prepare (husky)
 RUN npm pkg delete scripts.prepare && npm install -only=prod

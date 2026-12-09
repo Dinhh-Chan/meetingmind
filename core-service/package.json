@@ -24,7 +24,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "aisoft": "npm link"
+    "aisoft": "npm link",
+    "seed:demo": "node scripts/seed-demo.js"
   },
   "dependencies": {
     "@golevelup/nestjs-modules": "^0.8.0",
