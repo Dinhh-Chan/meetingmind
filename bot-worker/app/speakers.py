@@ -14,6 +14,7 @@ khi Meet đổi giao diện.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 SPEAKER_JS = r"""
@@ -33,14 +34,33 @@ SPEAKER_JS = r"""
     const el = node && (node.nodeType === 1 ? node : node.parentElement);
     return el ? el.closest('[data-participant-id]') : null;
   };
+  // Chữ của icon (Material Symbols: <i class="google-symbols notranslate">keep_outline</i>)
+  // nằm lẫn với tên trong ô; chữ thường nối bằng "_" thì không phải tên người.
+  const ICON = /^[a-z0-9]+(_[a-z0-9]+)*$/;
+  const isIcon = (el) => el.tagName === 'I' || /google-(symbols|material-icons)|material-(icons|symbols)/.test(el.className || '');
+  const okName = (t) => t && t.length <= 60 && !UI.test(t) && !ICON.test(t);
+  // Tên trong nút của ô: "More options for X", "Pin X to your main screen", "Thêm tùy chọn cho X".
+  const LABELS = [/^more options for (.+)$/i, /^pin (.+?) to your main screen$/i, /^(?:thêm )?tùy chọn khác cho (.+)$/i, /^thêm tùy chọn cho (.+)$/i, /^ghim (.+?) (?:vào|lên) màn hình chính/i];
+  // Ô chia sẻ màn hình: hình thay đổi liên tục nhưng không phải ai đang nói.
+  const PRESENTING = /presentation|bản trình bày|đang trình bày/i;
+  const isPresentation = (tile) => [...tile.querySelectorAll('[aria-label]')].some((el) => PRESENTING.test(el.getAttribute('aria-label') || ''));
   const nameOf = (tile) => {
+    if (isPresentation(tile)) return '';
     const self = tile.querySelector('[data-self-name]');
     if (self) return self.getAttribute('data-self-name') || '';
     for (const el of tile.querySelectorAll('.notranslate')) {
+      if (isIcon(el)) continue;
       const t = (el.textContent || '').trim();
-      if (t && t.length <= 60 && !UI.test(t)) return t;
+      if (okName(t)) return t;
     }
-    const lines = (tile.innerText || '').split('\n').map((s) => s.trim()).filter((s) => s && s.length <= 60 && !UI.test(s));
+    for (const el of tile.querySelectorAll('[aria-label]')) {
+      const label = (el.getAttribute('aria-label') || '').trim();
+      for (const re of LABELS) {
+        const m = label.match(re);
+        if (m && okName(m[1].trim())) return m[1].trim();
+      }
+    }
+    const lines = (tile.innerText || '').split('\n').map((s) => s.trim()).filter(okName);
     return lines[0] || '';
   };
   const refreshNames = () => {
@@ -110,6 +130,8 @@ SPEAKER_JS = r"""
 """
 
 _SELF = {"you", "ban", "ban (you)", "you (ban)"}
+# Chữ của icon Meet (keep_outline, visual_effects…) lọt vào làm tên ở bản cũ.
+_ICON = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)+$")
 MAX_TURNS = 5000
 MERGE_GAP_MS = 300
 
@@ -129,7 +151,7 @@ def to_timeline(turns: list[dict], t0: float, exclude: list[str] | None = None) 
     rows = []
     for t in turns or []:
         name = " ".join(str(t.get("name") or "").split())
-        if not name or _fold(name) in skip:
+        if not name or _fold(name) in skip or _ICON.match(name):
             continue
         start = max(0, round(float(t.get("start", 0)) - t0))
         end = round(float(t.get("end", 0)) - t0)

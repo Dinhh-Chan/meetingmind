@@ -88,3 +88,13 @@ def test_nguong_mac_dinh_hop_voi_micro_laptop(monkeypatch):
     assert voice.match_threshold() == 0.4
     monkeypatch.setenv("AI_VOICE_MATCH_THRESHOLD", "0.55")
     assert voice.match_threshold() == 0.55
+
+
+def test_diem_cao_nhat_tung_nhan():
+    centroids = {"Người nói 1": unit(1, 0, 0), "Người nói 2": unit(0, 0, 1)}
+    profiles = [
+        {"userId": "lan", "embedding": unit(0, 1, 0).tolist()},
+        {"userId": "nam", "embedding": unit(1, 1, 0).tolist()},
+        {"userId": "x", "embedding": [1.0, 0.0]},  # khác kích thước: bỏ qua
+    ]
+    assert voice.best_scores(centroids, profiles) == {"Người nói 1": 0.707, "Người nói 2": 0.0}

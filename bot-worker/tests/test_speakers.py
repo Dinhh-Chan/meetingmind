@@ -88,3 +88,19 @@ def test_nhan_ai_dang_noi_tren_trang_kieu_meet():
     assert giang["startMs"] < 600
     assert 2200 <= my["startMs"] <= 3600
     assert 700 <= my["endMs"] - my["startMs"] <= 2100
+
+
+def test_icon_ligature_names_are_dropped():
+    # Bản cũ đọc nhầm chữ của icon Meet (ghim, hiệu ứng) thành tên người nói.
+    turns = [
+        {"name": "keep_outline", "start": 1000, "end": 3000},
+        {"name": "visual_effects", "start": 1000, "end": 3000},
+        {"name": "Dinh Tran", "start": 1000, "end": 3000},
+        {"name": "My Hoàng", "start": 4000, "end": 6000},
+    ]
+    assert [r["name"] for r in to_timeline(turns, 0)] == ["Dinh Tran", "My Hoàng"]
+
+
+def test_speaker_js_skips_icons_and_presentation_tiles():
+    assert "isIcon(el)" in SPEAKER_JS
+    assert "isPresentation(tile)" in SPEAKER_JS

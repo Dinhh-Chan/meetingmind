@@ -16,6 +16,7 @@ import { ReviewItemModule } from "@module/review-item/review-item.module";
 import { SpeakerAliasModule } from "@module/speaker-alias/speaker-alias.module";
 import { TranscriptSegmentModule } from "@module/transcript-segment/transcript-segment.module";
 import { TranscriptVersionModule } from "@module/transcript-version/transcript-version.module";
+import { WorkspaceMemberModule } from "@module/workspace-member/workspace-member.module";
 import { Module } from "@nestjs/common";
 import { MeetingProcessingConsumer } from "./consumers/meeting-processing.consumer";
 import { MeetingProcessingController } from "./controllers/meeting-processing.controller";
@@ -42,6 +43,7 @@ import { MeetingProcessingService } from "./services/meeting-processing.service"
         ProjectMemberModule,
         VoiceProfileModule,
         UserModule,
+        WorkspaceMemberModule,
     ],
     controllers: [MeetingProcessingController],
     providers: [

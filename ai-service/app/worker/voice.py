@@ -148,6 +148,23 @@ def enroll(samples: list[Any]) -> tuple[list[float], float, str]:
     return normalize(np.mean(vectors, axis=0)).tolist(), round(total, 1), quality(total, snrs)
 
 
+def best_scores(centroids: dict[str, Any], profiles: list[dict[str, Any]]) -> dict[str, float]:
+    """Điểm cosine cao nhất của từng nhãn với các vân giọng đã đăng ký (để chỉnh ngưỡng)."""
+    import numpy as np
+
+    out: dict[str, float] = {}
+    for label, centroid in centroids.items():
+        c = normalize(centroid)
+        scores = [
+            float(np.dot(c, e))
+            for e in (normalize(p.get("embedding") or []) for p in profiles)
+            if e.shape == c.shape
+        ]
+        if scores:
+            out[label] = round(max(scores), 3)
+    return out
+
+
 def match(centroids: dict[str, Any], profiles: list[dict[str, Any]], threshold: float) -> dict[str, dict[str, Any]]:
     """Ghép nhãn "Người nói N" với người đã đăng ký giọng.
 

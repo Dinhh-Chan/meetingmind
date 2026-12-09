@@ -44,6 +44,8 @@ import { SpeakerIdentityStatus } from "@module/transcript-segment/common/constan
 import { TranscriptSegmentService } from "@module/transcript-segment/services/transcript-segment.service";
 import { TranscriptVersionSource } from "@module/transcript-version/common/constant";
 import { TranscriptVersionService } from "@module/transcript-version/services/transcript-version.service";
+import { WorkspaceMemberStatus } from "@module/workspace-member/common/constant";
+import { WorkspaceMemberService } from "@module/workspace-member/services/workspace-member.service";
 import { Injectable, Logger } from "@nestjs/common";
 import { SpeakerTurn, matchMeetSpeakers } from "../common/meet-speakers";
 import { PersonRef, matchPerson, resolveDeadline } from "../common/task-hints";
@@ -80,7 +82,9 @@ export interface StartTranscriptionDto {
  */
 /** Ngày (YYYY-MM-DD) theo giờ Việt Nam. */
 const vnDay = (d: Date | string | number) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(d));
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(
+        new Date(d),
+    );
 
 @Injectable()
 export class MeetingProcessingService {
@@ -106,6 +110,7 @@ export class MeetingProcessingService {
         private readonly projectService: ProjectService,
         private readonly projectMemberService: ProjectMemberService,
         private readonly minutesTemplateService: MinutesTemplateService,
+        private readonly workspaceMemberService: WorkspaceMemberService,
     ) {}
 
     /** Bước 5 của luồng: tạo job phiên âm và phát lệnh cho AI. */
@@ -140,7 +145,9 @@ export class MeetingProcessingService {
                 bucket: dto.bucket,
                 objectKey: dto.objectKey,
                 recordedById: dto.recordedById ?? meeting.createdById,
-                ...(dto.speakerTimeline?.length ? { speakerTimeline: dto.speakerTimeline } : {}),
+                ...(dto.speakerTimeline?.length
+                    ? { speakerTimeline: dto.speakerTimeline }
+                    : {}),
             },
             retryCount: 0,
         });
@@ -148,8 +155,14 @@ export class MeetingProcessingService {
         // Vân giọng đã đăng ký của người tham dự và thành viên dự án: AI dùng để
         // gợi ý ai là "Người nói N". Cuộc họp bot thường chỉ có người tạo trong danh
         // sách tham dự, nên phải lấy cả thành viên dự án.
+        // Người có mặt trong Meet (theo tên ô video) mà chưa được thêm vào cuộc họp
+        // cũng được so giọng và dùng tên.
+        const attendees = await this.meetAttendeeIds(
+            meeting,
+            dto.speakerTimeline,
+        );
         const voiceProfiles = await this.voiceProfileService.profilesFor(
-            await this.candidateUserIds(meeting),
+            await this.candidateUserIds(meeting, attendees),
         );
 
         await this.outboxService.emit({
@@ -166,7 +179,9 @@ export class MeetingProcessingService {
                 language: meeting.language,
                 voiceProfiles,
                 // Ngữ cảnh cho bước chuẩn hoá transcript của AI (viết đúng tên người).
-                people: (await this.peopleOf(meeting)).map((p) => p.name),
+                people: (await this.peopleOf(meeting, attendees)).map(
+                    (p) => p.name,
+                ),
             },
         });
 
@@ -184,23 +199,39 @@ export class MeetingProcessingService {
     private async voiceMatches(
         meetingId: string,
         speakerMatches: TranscriptionCompletedPayload["speakerMatches"],
+        attendees: string[] = [],
     ) {
-        const result = new Map<string, { userId: string; score: number; displayName: string }>();
+        const result = new Map<
+            string,
+            { userId: string; score: number; displayName: string }
+        >();
         const entries = Object.entries(speakerMatches ?? {});
         if (!entries.length) return result;
-        const meeting = await this.meetingService.getOne(null, { _id: meetingId });
-        const allowed = new Set(meeting ? await this.candidateUserIds(meeting) : []);
+        const meeting = await this.meetingService.getOne(null, {
+            _id: meetingId,
+        });
+        const allowed = new Set(
+            meeting ? await this.candidateUserIds(meeting, attendees) : [],
+        );
         const users = await this.userService.getMany(
             null,
             { _id: { $in: entries.map(([, m]) => m.userId) } },
             { enableDataPartition: false },
         );
-        const nameOf = new Map(users.map((u) => [u._id, u.fullname || u.username]));
+        const nameOf = new Map(
+            users.map((u) => [u._id, u.fullname || u.username]),
+        );
         for (const [label, m] of entries) {
             if (!allowed.has(m.userId) || !nameOf.has(m.userId)) continue;
-            result.set(label, { userId: m.userId, score: m.score, displayName: nameOf.get(m.userId) });
+            result.set(label, {
+                userId: m.userId,
+                score: m.score,
+                displayName: nameOf.get(m.userId),
+            });
         }
-        this.logger.log(`Gợi ý người nói theo giọng: ${result.size}/${entries.length} nhãn`);
+        this.logger.log(
+            `Gợi ý người nói theo giọng: ${result.size}/${entries.length} nhãn`,
+        );
         return result;
     }
 
@@ -213,7 +244,11 @@ export class MeetingProcessingService {
         meeting: Meeting,
         segments: { speakerLabel: string; startMs: number; endMs: number }[],
         timeline: SpeakerTurn[] | undefined,
-        matches: Map<string, { userId?: string; score: number; displayName: string }>,
+        matches: Map<
+            string,
+            { userId?: string; score: number; displayName: string }
+        >,
+        attendees: string[] = [],
     ) {
         if (!timeline?.length) return;
         const meet = matchMeetSpeakers(
@@ -221,14 +256,22 @@ export class MeetingProcessingService {
             timeline,
         );
         if (!meet.size) {
-            this.logger.log(`Dòng thời gian Meet (${timeline.length} lượt) chưa đặt được tên nhãn nào`);
+            this.logger.log(
+                `Dòng thời gian Meet (${timeline.length} lượt) chưa đặt được tên nhãn nào`,
+            );
             return;
         }
-        const people = await this.peopleOf(meeting);
+        const people = await this.peopleOf(meeting, attendees);
         for (const [label, m] of meet) {
             const userId = matchPerson(m.name, people) ?? undefined;
-            const person = userId ? people.find((p) => p.userId === userId) : undefined;
-            matches.set(label, { userId, score: m.share, displayName: person?.name ?? m.name });
+            const person = userId
+                ? people.find((p) => p.userId === userId)
+                : undefined;
+            matches.set(label, {
+                userId,
+                score: m.share,
+                displayName: person?.name ?? m.name,
+            });
         }
         this.logger.log(
             `Gợi ý người nói theo Google Meet: ${meet.size} nhãn (${[...meet.values()].map((m) => m.name).join(", ")})`,
@@ -309,9 +352,25 @@ export class MeetingProcessingService {
             isCurrent: true,
         });
 
-        const matches: Map<string, { userId?: string; score: number; displayName: string }> =
-            await this.voiceMatches(meeting._id, payload.speakerMatches);
-        await this.addMeetSpeakerMatches(meeting, payload.segments, job?.payload?.speakerTimeline, matches);
+        const timeline = job?.payload?.speakerTimeline as
+            | SpeakerTurn[]
+            | undefined;
+        const attendees = await this.meetAttendeeIds(meeting, timeline);
+        const matches: Map<
+            string,
+            { userId?: string; score: number; displayName: string }
+        > = await this.voiceMatches(
+            meeting._id,
+            payload.speakerMatches,
+            attendees,
+        );
+        await this.addMeetSpeakerMatches(
+            meeting,
+            payload.segments,
+            timeline,
+            matches,
+            attendees,
+        );
 
         let sequence = 0;
         for (const segment of payload.segments) {
@@ -325,7 +384,9 @@ export class MeetingProcessingService {
                 // STT chỉ tách được giọng; khớp vân giọng đã đăng ký thì là gợi ý,
                 // người dùng xác nhận hoặc đổi ở tab Transcript.
                 speakerUserId: match?.userId,
-                identityStatus: match?.userId ? SpeakerIdentityStatus.SUGGESTED : SpeakerIdentityStatus.UNKNOWN,
+                identityStatus: match?.userId
+                    ? SpeakerIdentityStatus.SUGGESTED
+                    : SpeakerIdentityStatus.UNKNOWN,
                 identityScore: match?.score,
                 startMs: segment.startMs,
                 endMs: segment.endMs,
@@ -498,7 +559,12 @@ export class MeetingProcessingService {
                 language: meeting.language,
                 segments: await this.analysisSegments(transcriptVersionId),
                 templateSections: template?.sections ?? undefined,
-                people: (await this.peopleOf(meeting)).map((p) => p.name),
+                people: (
+                    await this.peopleOf(
+                        meeting,
+                        await this.speakerUserIds(transcriptVersionId),
+                    )
+                ).map((p) => p.name),
             },
         });
 
@@ -511,10 +577,15 @@ export class MeetingProcessingService {
 
     /** Người tham dự và thành viên dự án của cuộc họp (id, không trùng). */
     private async candidateUserIds(
-        meeting: Pick<Meeting, "_id" | "workspaceId"> & { projectId?: string | null },
+        meeting: Pick<Meeting, "_id" | "workspaceId"> & {
+            projectId?: string | null;
+        },
+        extraUserIds: string[] = [],
     ): Promise<string[]> {
         const [participants, members] = await Promise.all([
-            this.meetingParticipantService.getMany(null, { meetingId: meeting._id }),
+            this.meetingParticipantService.getMany(null, {
+                meetingId: meeting._id,
+            }),
             meeting.projectId
                 ? this.projectMemberService.getMany(null, {
                       workspaceId: meeting.workspaceId,
@@ -524,8 +595,67 @@ export class MeetingProcessingService {
         ]);
         return [
             ...new Set(
-                [...participants.map((p) => p.userId), ...members.map((m) => m.userId)].filter(Boolean),
+                [
+                    ...participants.map((p) => p.userId),
+                    ...members.map((m) => m.userId),
+                    ...extraUserIds,
+                ].filter(Boolean),
             ),
+        ];
+    }
+
+    /**
+     * Thành viên workspace có mặt trong Google Meet: tên ô video bot ghi được khớp
+     * đúng một người (task-hints matchPerson). Bot thường được mời vào cuộc họp
+     * chỉ có người tạo trong danh sách tham dự, người khác vào Meet thì hệ thống
+     * không biết để so giọng. Chỉ dùng để so giọng và đặt tên, không cấp quyền.
+     */
+    private async meetAttendeeIds(
+        meeting: Pick<Meeting, "workspaceId">,
+        timeline: SpeakerTurn[] | null | undefined,
+    ): Promise<string[]> {
+        const names = [
+            ...new Set(
+                (timeline ?? []).map((t) => t?.name?.trim()).filter(Boolean),
+            ),
+        ];
+        if (!names.length) return [];
+        const members = await this.workspaceMemberService.getMany(null, {
+            workspaceId: meeting.workspaceId,
+            status: WorkspaceMemberStatus.ACTIVE,
+        });
+        if (!members.length) return [];
+        const users = await this.userService.getMany(
+            null,
+            { _id: { $in: members.map((m) => m.userId) } },
+            { enableDataPartition: false } as any,
+        );
+        const people = users
+            .map((u) => ({ userId: u._id, name: u.fullname || u.username }))
+            .filter((p) => !!p.name);
+        const ids = [
+            ...new Set(
+                names.map((n) => matchPerson(n, people)).filter(Boolean),
+            ),
+        ];
+        if (ids.length) {
+            this.logger.log(
+                `Người trong Google Meet khớp thành viên workspace: ${ids.length}/${names.length} tên`,
+            );
+        }
+        return ids;
+    }
+
+    /** Người đã được gắn cho các nhãn người nói trong transcript (theo giọng hoặc theo Meet). */
+    private async speakerUserIds(
+        transcriptVersionId: string | undefined,
+    ): Promise<string[]> {
+        if (!transcriptVersionId) return [];
+        const segments = await this.transcriptSegmentService.getMany(null, {
+            transcriptVersionId,
+        });
+        return [
+            ...new Set(segments.map((s) => s.speakerUserId).filter(Boolean)),
         ];
     }
 
@@ -534,13 +664,20 @@ export class MeetingProcessingService {
      * án, kèm tên hiển thị.
      */
     private async peopleOf(
-        meeting: Pick<Meeting, "_id" | "workspaceId"> & { projectId?: string | null },
+        meeting: Pick<Meeting, "_id" | "workspaceId"> & {
+            projectId?: string | null;
+        },
+        extraUserIds: string[] = [],
     ): Promise<PersonRef[]> {
-        const ids = await this.candidateUserIds(meeting);
+        const ids = await this.candidateUserIds(meeting, extraUserIds);
         if (!ids.length) return [];
-        const users = await this.userService.getMany(null, { _id: { $in: ids } }, {
-            enableDataPartition: false,
-        } as any);
+        const users = await this.userService.getMany(
+            null,
+            { _id: { $in: ids } },
+            {
+                enableDataPartition: false,
+            } as any,
+        );
         return users
             .map((u) => ({ userId: u._id, name: u.fullname || u.username }))
             .filter((p) => !!p.name);
@@ -558,12 +695,16 @@ export class MeetingProcessingService {
         transcriptVersionId: string,
     ): Promise<AnalysisSegment[]> {
         const [segments, aliases] = await Promise.all([
-            this.transcriptSegmentService.getMany(null, { transcriptVersionId }),
+            this.transcriptSegmentService.getMany(null, {
+                transcriptVersionId,
+            }),
             this.speakerAliasService.getMany(null, { transcriptVersionId }),
         ]);
         const names = new Map(
             aliases
-                .filter((a) => a.displayName && a.displayName !== a.speakerLabel)
+                .filter(
+                    (a) => a.displayName && a.displayName !== a.speakerLabel,
+                )
                 .map((a) => [a.speakerLabel, a.displayName]),
         );
         const self = segments.find(
@@ -590,11 +731,19 @@ export class MeetingProcessingService {
 
     /** Mẫu biên bản của dự án chứa cuộc họp (cuộc họp ngoài dự án thì không có). */
     private async templateOf(meetingId: string) {
-        const meeting = await this.meetingService.getOne(null, { _id: meetingId });
+        const meeting = await this.meetingService.getOne(null, {
+            _id: meetingId,
+        });
         if (!meeting?.projectId) return null;
-        const project = await this.projectService.getById(null, meeting.projectId);
+        const project = await this.projectService.getById(
+            null,
+            meeting.projectId,
+        );
         if (!project?.minutesTemplateId) return null;
-        return this.minutesTemplateService.getById(null, project.minutesTemplateId);
+        return this.minutesTemplateService.getById(
+            null,
+            project.minutesTemplateId,
+        );
     }
 
     /** Tên hiển thị của người tạo cuộc họp (fullname, không có thì username). */
@@ -656,7 +805,10 @@ export class MeetingProcessingService {
                       const template = await this.templateOf(meeting._id);
                       return {
                           templateKey: template?._id,
-                          editorContent: { templateName: template?.name, sections: payload.sections },
+                          editorContent: {
+                              templateName: template?.name,
+                              sections: payload.sections,
+                          },
                       };
                   })()
                 : {}),
@@ -681,17 +833,27 @@ export class MeetingProcessingService {
 
         // Điền sẵn cho người duyệt: tên AI gợi ý → tài khoản, cụm chỉ hạn → ngày
         // cụ thể tính từ ngày họp. Bản gốc của AI vẫn giữ ở originalPayload.
-        const people = await this.peopleOf(meeting);
+        const people = await this.peopleOf(
+            meeting,
+            await this.speakerUserIds(payload.transcriptVersionId),
+        );
         const meetingDay = vnDay(
             meeting.actualStartAt ??
                 meeting.scheduledStartAt ??
                 (meeting as unknown as { createdAt?: Date }).createdAt ??
                 Date.now(),
         );
-        const proposals: { type: ReviewItemType; payload: Record<string, any>; original?: Record<string, any> }[] = [
+        const proposals: {
+            type: ReviewItemType;
+            payload: Record<string, any>;
+            original?: Record<string, any>;
+        }[] = [
             ...(payload.actionItems ?? []).map((item) => {
                 const assigneeId = matchPerson(item.assigneeHint, people);
-                const deadline = resolveDeadline(item.deadlineRawText, meetingDay);
+                const deadline = resolveDeadline(
+                    item.deadlineRawText,
+                    meetingDay,
+                );
                 return {
                     type: ReviewItemType.ACTION_ITEM,
                     original: item as unknown as Record<string, any>,
@@ -757,7 +919,9 @@ export class MeetingProcessingService {
         const createdAt = (row: object) =>
             new Date((row as { createdAt?: Date }).createdAt ?? 0).getTime();
         const jobs = (
-            await this.processingJobService.getMany(null, { meetingId: meeting._id })
+            await this.processingJobService.getMany(null, {
+                meetingId: meeting._id,
+            })
         )
             .filter(
                 (j) =>
@@ -783,10 +947,17 @@ export class MeetingProcessingService {
                 ).length,
             });
         }
-        if (last.type === ProcessingJobType.SUMMARIZE && last.payload?.transcriptVersionId) {
-            return this.requestAnalysis(meeting, last.payload.transcriptVersionId, {
-                rerun: true,
-            });
+        if (
+            last.type === ProcessingJobType.SUMMARIZE &&
+            last.payload?.transcriptVersionId
+        ) {
+            return this.requestAnalysis(
+                meeting,
+                last.payload.transcriptVersionId,
+                {
+                    rerun: true,
+                },
+            );
         }
         throw ApiError.BadRequest("error-nothing-to-retry");
     }
@@ -797,9 +968,13 @@ export class MeetingProcessingService {
      * xác nhận giống nhất. Không lưu âm thanh.
      */
     async identifyLiveSpeaker(meetingId: string, audio: Buffer) {
-        const { embedding, seconds } = await this.voiceAiClient.embedUtterance(audio);
+        const { embedding, seconds } =
+            await this.voiceAiClient.embedUtterance(audio);
         if (!embedding) return { embedding: null, seconds, match: null };
-        const participants = await this.meetingParticipantService.getMany(null, { meetingId });
+        const participants = await this.meetingParticipantService.getMany(
+            null,
+            { meetingId },
+        );
         const match = await this.voiceProfileService.identify(embedding, [
             ...new Set(participants.map((p) => p.userId).filter(Boolean)),
         ]);
@@ -811,10 +986,20 @@ export class MeetingProcessingService {
      * identifyLiveSpeaker). Dùng khi trình duyệt không nhận dạng được giọng nói.
      */
     async liveUtterance(meetingId: string, audio: Buffer) {
-        const meeting = await this.meetingService.getOne(null, { _id: meetingId });
-        const { text, embedding, seconds } = await this.voiceAiClient.transcribeUtterance(audio, meeting?.language);
-        if (!text || !embedding) return { text, embedding: null, seconds, match: null };
-        const participants = await this.meetingParticipantService.getMany(null, { meetingId });
+        const meeting = await this.meetingService.getOne(null, {
+            _id: meetingId,
+        });
+        const { text, embedding, seconds } =
+            await this.voiceAiClient.transcribeUtterance(
+                audio,
+                meeting?.language,
+            );
+        if (!text || !embedding)
+            return { text, embedding: null, seconds, match: null };
+        const participants = await this.meetingParticipantService.getMany(
+            null,
+            { meetingId },
+        );
         const match = await this.voiceProfileService.identify(embedding, [
             ...new Set(participants.map((p) => p.userId).filter(Boolean)),
         ]);
@@ -826,13 +1011,18 @@ export class MeetingProcessingService {
      * kèm mốc. Người nói của từng câu nhận sau bằng identifyLiveSpeaker.
      */
     async liveWindow(meetingId: string, audio: Buffer) {
-        const meeting = await this.meetingService.getOne(null, { _id: meetingId });
+        const meeting = await this.meetingService.getOne(null, {
+            _id: meetingId,
+        });
         return this.voiceAiClient.transcribeWindow(audio, meeting?.language);
     }
 
     /** Ghép tâm giọng của từng người nói lúc ghi trực tiếp với người tham dự đã đăng ký giọng. */
     async matchLiveVoices(meetingId: string, voices: Record<string, number[]>) {
-        const participants = await this.meetingParticipantService.getMany(null, { meetingId });
+        const participants = await this.meetingParticipantService.getMany(
+            null,
+            { meetingId },
+        );
         return {
             matches: await this.voiceProfileService.matchMany(voices, [
                 ...new Set(participants.map((p) => p.userId).filter(Boolean)),
@@ -840,7 +1030,11 @@ export class MeetingProcessingService {
         };
     }
 
-    async onJobFailed(payload: { jobId: string; meetingId: string; error: string }) {
+    async onJobFailed(payload: {
+        jobId: string;
+        meetingId: string;
+        error: string;
+    }) {
         await this.processingJobService.updateOne(
             null,
             { _id: payload.jobId },

@@ -395,6 +395,12 @@ class WhisperTranscriber:
                 len(profiles),
                 {label: m["score"] for label, m in matches.items()},
             )
+            if len(matches) < len(by_label):
+                log.info(
+                    "Điểm giọng cao nhất từng nhãn (ngưỡng %.2f): %s",
+                    voice.match_threshold(),
+                    voice.best_scores(by_label, profiles),
+                )
             return matches
         except Exception:  # noqa: BLE001
             log.exception("Ghép vân giọng lỗi, giữ nhãn Người nói N")
