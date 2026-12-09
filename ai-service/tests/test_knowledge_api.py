@@ -91,3 +91,12 @@ def test_answer_does_not_create_thread(client):
     assert listed.status_code == 200 and listed.json() == []
     blank = {**body, "question": "  "}
     assert client.post("/internal/knowledge/answer", json=blank, headers={"X-Internal-Token": TOKEN}).status_code == 422
+
+
+def test_answer_current_meeting_validation(client):
+    headers = {"X-Internal-Token": TOKEN}
+    body = {"workspaceId": "ws", "question": "Đang họp dự án gì?", "meetingIds": []}
+    too_long = {**body, "currentMeeting": {"meetingId": "m", "title": "t", "content": "a" * 8001}}
+    assert client.post("/internal/knowledge/answer", json=too_long, headers=headers).status_code == 422
+    missing_id = {**body, "currentMeeting": {"title": "t", "content": "x"}}
+    assert client.post("/internal/knowledge/answer", json=missing_id, headers=headers).status_code == 422

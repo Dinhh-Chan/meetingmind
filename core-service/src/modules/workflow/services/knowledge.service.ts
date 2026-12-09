@@ -1,5 +1,7 @@
 import { ApiError } from "@config/exception/api-error";
+import { ActionItemStatus } from "@module/action-item/common/constant";
 import { ActionItemService } from "@module/action-item/services/action-item.service";
+import { AgendaItemService } from "@module/agenda-item/services/agenda-item.service";
 import { BotSessionStatus } from "@module/bot-session/common/constant";
 import { BotSessionService } from "@module/bot-session/services/bot-session.service";
 import { DecisionService } from "@module/decision/services/decision.service";
@@ -28,6 +30,9 @@ import { MeetingProcessingService } from "@module/meeting-processing/services/me
 import { MeetingMinutesService } from "@module/meeting-minutes/services/meeting-minutes.service";
 import { Meeting } from "@module/meeting/entities/meeting.entity";
 import { MeetingService } from "@module/meeting/services/meeting.service";
+import { MeetingParticipantService } from "@module/meeting-participant/services/meeting-participant.service";
+import { ProjectService } from "@module/project/services/project.service";
+import { UserService } from "@module/user/service/user.service";
 import { MinioService } from "@module/minio/minio.service";
 import { MinutesVersionStatus } from "@module/minutes-version/common/constant";
 import { MinutesVersionService } from "@module/minutes-version/services/minutes-version.service";
@@ -42,6 +47,7 @@ import {
     BOT_ANSWER_NO_ACCESS,
     BOT_ANSWER_UNAVAILABLE,
     formatBotAnswer,
+    meetingContextText,
 } from "../common/bot-chat";
 
 /**
@@ -104,6 +110,10 @@ export class KnowledgeService {
         private readonly knowledgeIndexService: KnowledgeIndexService,
         private readonly knowledgeAiClient: KnowledgeAiClient,
         private readonly botSessionService: BotSessionService,
+        private readonly projectService: ProjectService,
+        private readonly meetingParticipantService: MeetingParticipantService,
+        private readonly agendaItemService: AgendaItemService,
+        private readonly userService: UserService,
     ) {}
 
     /* ------------------------------------------------------- hỏi đáp */
@@ -235,11 +245,30 @@ export class KnowledgeService {
                 ? m.projectId === meeting.projectId
                 : m._id === meeting._id,
         );
+        // Thông tin chính cuộc họp đang ghi (chưa có gì được lập chỉ mục), chỉ khi
+        // người mời bot được xem cuộc họp này; lỗi thì vẫn trả lời từ tài liệu.
+        let currentMeeting:
+            | { meetingId: string; title: string; content: string }
+            | undefined;
+        if (scoped.some((m) => m._id === meeting._id)) {
+            try {
+                currentMeeting = {
+                    meetingId: meeting._id,
+                    title: meeting.title,
+                    content: await this.currentMeetingContext(meeting),
+                };
+            } catch (err) {
+                this.logger.warn(
+                    `Không dựng được thông tin cuộc họp ${meeting._id} cho bot: ${(err as Error).message}`,
+                );
+            }
+        }
         try {
             const res = await this.knowledgeAiClient.answer({
                 workspaceId: meeting.workspaceId,
                 question: p.question.trim().slice(0, 1000),
                 meetingIds: scoped.map((m) => m._id),
+                currentMeeting,
             });
             const checked = this.checkCitations(requesterId, res, scoped);
             this.logger.log(
@@ -254,6 +283,83 @@ export class KnowledgeService {
             this.logger.warn(`Bot hỏi đáp lỗi: ${(err as Error).message}`);
             return { answer: BOT_ANSWER_UNAVAILABLE, insufficient: true };
         }
+    }
+
+    /** Dự án, giờ, người dự, agenda và việc đang mở của dự án — cho bot trả lời về chính cuộc họp. */
+    private async currentMeetingContext(meeting: Meeting): Promise<string> {
+        const [project, participants, agenda, tasks] = await Promise.all([
+            meeting.projectId
+                ? this.projectService.getOne(null, {
+                      _id: meeting.projectId,
+                      deletedAt: null,
+                  })
+                : null,
+            this.meetingParticipantService.getMany(null, {
+                meetingId: meeting._id,
+            }),
+            this.agendaItemService.getMany(null, { meetingId: meeting._id }),
+            meeting.projectId
+                ? this.actionItemService.getMany(null, {
+                      workspaceId: meeting.workspaceId,
+                      projectId: meeting.projectId,
+                      deletedAt: null,
+                  })
+                : [],
+        ]);
+        const open = tasks
+            .filter((t) => t.status !== ActionItemStatus.DONE)
+            .sort(
+                (a, b) =>
+                    (a.deadline ? new Date(a.deadline).getTime() : Infinity) -
+                    (b.deadline ? new Date(b.deadline).getTime() : Infinity),
+            );
+        const userIds = [
+            ...new Set(
+                [
+                    ...participants.map((p) => p.userId),
+                    ...open.map((t) => t.assigneeId),
+                ].filter((id): id is string => Boolean(id)),
+            ),
+        ];
+        const users = userIds.length
+            ? await this.userService.getMany(
+                  null,
+                  { _id: { $in: userIds } },
+                  { enableDataPartition: false },
+              )
+            : [];
+        const nameOf = new Map(
+            users.map((u) => [
+                u._id,
+                u.fullname?.trim() ||
+                    [u.firstname, u.lastname].filter(Boolean).join(" ") ||
+                    u.username,
+            ]),
+        );
+        return meetingContextText({
+            title: meeting.title,
+            description: meeting.description,
+            projectName: project?.name,
+            projectDescription: project?.description,
+            start: meeting.actualStartAt ?? meeting.scheduledStartAt,
+            end: meeting.scheduledEndAt,
+            participants: participants.map((p) => ({
+                name:
+                    p.displayName?.trim() ||
+                    (p.userId ? nameOf.get(p.userId) : undefined) ||
+                    "",
+                role: p.role,
+            })),
+            agenda: [...agenda]
+                .sort((a, b) => a.sequence - b.sequence)
+                .map((a) => ({ title: a.title })),
+            openTasks: open.map((t) => ({
+                title: t.title,
+                status: t.status,
+                assignee: t.assigneeId ? nameOf.get(t.assigneeId) : undefined,
+                deadline: t.deadline,
+            })),
+        });
     }
 
     /* ------------------------------------------------------- hội thoại */

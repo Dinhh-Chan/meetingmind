@@ -104,7 +104,8 @@ async def ask(body: AskRequest, qa: KnowledgeQA = Depends(get_qa)) -> dict:
 async def answer(body: AnswerRequest, qa: KnowledgeQA = Depends(get_qa)) -> dict:
     """Trả lời một câu, không tạo hay ghi hội thoại (bot trong chat Google Meet)."""
     try:
-        return await qa.ask(body.workspaceId, body.question, body.meetingIds)
+        current = body.currentMeeting.model_dump() if body.currentMeeting else None
+        return await qa.ask(body.workspaceId, body.question, body.meetingIds, current=current)
     except KnowledgeError as err:
         log.warning("Hỏi đáp (không lưu) lỗi: %s", err)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Dịch vụ AI tạm thời không trả lời được") from None

@@ -23,6 +23,8 @@ SOURCE_LABELS = {
     "decision": "Quyết định",
     "action_item": "Công việc",
     "document": "Tài liệu",
+    # Không lập chỉ mục: Core gửi kèm câu hỏi của bot về cuộc họp đang diễn ra.
+    "meeting_info": "Thông tin cuộc họp đang diễn ra",
 }
 
 TRANSCRIPT_MIN_CHARS = 500

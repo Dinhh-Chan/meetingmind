@@ -126,6 +126,8 @@ export class KnowledgeAiClient {
         workspaceId: string;
         question: string;
         meetingIds: string[];
+        /** Cuộc họp bot đang ghi (chưa lập chỉ mục): dự án, người dự, agenda, việc đang mở. */
+        currentMeeting?: { meetingId: string; title: string; content: string };
     }): Promise<KnowledgeAskResponse> {
         const data = await this.post<Partial<KnowledgeAskResponse>>(
             "/internal/knowledge/answer",

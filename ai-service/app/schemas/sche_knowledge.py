@@ -67,6 +67,18 @@ class AskResponse(BaseModel):
     citations: List[Citation]
 
 
+class CurrentMeeting(BaseModel):
+    """Cuộc họp bot đang ghi: dự án, tiêu đề, giờ, người dự, agenda, việc đang mở.
+
+    Cuộc họp đang diễn ra chưa có gì được lập chỉ mục, nên Core gửi kèm để bot
+    trả lời được câu hỏi về chính cuộc họp ("đang họp dự án gì", "ai đang dự").
+    """
+
+    meetingId: str = Field(min_length=1, max_length=200)
+    title: str = Field(default="", max_length=500)
+    content: str = Field(min_length=1, max_length=8000)
+
+
 class AnswerRequest(BaseModel):
     """Hỏi một câu, không lưu hội thoại: bot trả lời trong chat Google Meet.
 
@@ -77,6 +89,7 @@ class AnswerRequest(BaseModel):
     workspaceId: str = Field(min_length=1, max_length=200)
     question: str = Field(min_length=1, max_length=1000)
     meetingIds: List[str] = Field(default_factory=list, max_length=5000)
+    currentMeeting: Optional[CurrentMeeting] = None
 
     @field_validator("question")
     @classmethod

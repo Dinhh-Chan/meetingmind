@@ -70,6 +70,8 @@ Quy tắc:
 - Nếu sau đó có người đính chính (đổi hạn, đổi người làm, huỷ việc) thì nêu thông tin cuối cùng.
 - Transcript do máy nhận dạng giọng nói nên có thể sai chính tả vài chỗ; dòng transcript có dạng "[phút:giây] Người nói: lời nói".
 - Nếu các nguồn không chứa câu trả lời (kể cả câu hỏi không liên quan đến cuộc họp) thì đặt "insufficient": true và "answer" đúng nguyên văn: "{insufficient}"
+- Nguồn loại "Thông tin cuộc họp đang diễn ra" mô tả chính cuộc họp đang diễn ra (dự án, tiêu đề, thời gian, người tham dự, agenda, công việc đang mở của dự án): dùng nó cho câu hỏi về cuộc họp này, ví dụ "đang họp dự án gì", "ai đang dự họp", "hôm nay bàn gì".
+- Câu hỏi gửi qua giọng nói có thể bị nhận dạng sai vài từ: hiểu theo ý gần nhất với nguồn.
 - Trả lời ngắn gọn, đi thẳng vào ý, bằng tiếng Việt (hoặc bằng ngôn ngữ của câu hỏi nếu câu hỏi không phải tiếng Việt).
 - Khi câu trả lời gồm nhiều mục (danh sách công việc, các quyết định…), đặt các mục vào "list", mỗi mục là một chuỗi ngắn cũng có [n]; khi đó "answer" là một câu dẫn ngắn. Không có nhiều mục thì bỏ "list".
 
@@ -500,6 +502,27 @@ def source_summary(row: dict[str, Any]) -> dict[str, Any]:
 # ---------- Gọi dịch vụ ----------
 
 
+def current_meeting_row(current: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Nguồn "cuộc họp đang diễn ra" (Core gửi kèm câu hỏi của bot), cùng dạng một dòng tìm kiếm."""
+    if not current:
+        return None
+    content = str(current.get("content") or "").strip()
+    meeting_id = str(current.get("meetingId") or "").strip()
+    if not content or not meeting_id:
+        return None
+    return {
+        "id": f"current:{meeting_id}",
+        "meeting_id": meeting_id,
+        "meeting_title": str(current.get("title") or "").strip() or "Cuộc họp đang diễn ra",
+        "source_type": "meeting_info",
+        "source_id": meeting_id,
+        "content": content[:8000],
+        "start_ms": None,
+        "end_ms": None,
+        "metadata": {},
+    }
+
+
 def _clean_ids(meeting_ids: list[str] | None) -> list[str]:
     seen: list[str] = []
     for value in meeting_ids or []:
@@ -589,10 +612,12 @@ class KnowledgeQA:
         question: str,
         meeting_ids: list[str] | None,
         history: list[dict[str, str]] | None = None,
+        current: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         meeting_ids = _clean_ids(meeting_ids)
         question = question.strip()
-        if not meeting_ids or not question:
+        current_row = current_meeting_row(current)
+        if not question or (not meeting_ids and not current_row):
             # Người hỏi không được xem cuộc họp nào: khỏi tìm, khỏi gọi model.
             return insufficient("none")
 
@@ -610,29 +635,38 @@ class KnowledgeQA:
             asked = standalone or question
             query = standalone or retrieval_query(question, history)
             t_rewrite = time.perf_counter()
-            try:
-                vector = (await self._embedder.embed([query]))[0]
-            except Exception as err:  # noqa: BLE001
-                raise KnowledgeError(f"nhúng câu hỏi lỗi: {err}") from None
-            t_embed = time.perf_counter()
-            rows = await asyncio.to_thread(self._search, workspace_id, meeting_ids, vector, s.candidates)
-            t_search = time.perf_counter()
-            if not rows:
+            rows: list[dict[str, Any]] = []
+            t_embed = t_search = t_rewrite
+            if meeting_ids:
+                try:
+                    vector = (await self._embedder.embed([query]))[0]
+                except Exception as err:  # noqa: BLE001
+                    raise KnowledgeError(f"nhúng câu hỏi lỗi: {err}") from None
+                t_embed = time.perf_counter()
+                rows = await asyncio.to_thread(self._search, workspace_id, meeting_ids, vector, s.candidates)
+                t_search = time.perf_counter()
+            if not rows and not current_row:
                 log.info("Hỏi đáp ws=%s: %d cuộc họp, chưa có đoạn nào được lập chỉ mục", workspace_id, len(meeting_ids))
                 return insufficient("none")
-            scores = await self._rerank(client, query, rows)
+            sources: list[dict[str, Any]] = []
+            if rows:
+                scores = await self._rerank(client, query, rows)
+                sources = select_sources(rows, scores, s.keep, s.relevance_floor, s.min_keep)
             t_rerank = time.perf_counter()
-            sources = select_sources(rows, scores, s.keep, s.relevance_floor, s.min_keep)
+            # Thông tin cuộc họp đang diễn ra luôn đi đầu, không qua xếp hạng.
+            if current_row:
+                sources = [current_row, *sources]
             raw, model = await self._answer(client, build_qa_messages(asked, sources, history))
         result = finalize(raw, sources, asked, model)
         done = time.perf_counter()
         log.info(
-            "Hỏi đáp ws=%s: %d cuộc họp, %d ứng viên, giữ %d, model %s, %s, %d trích dẫn, %.2fs "
+            "Hỏi đáp ws=%s: %d cuộc họp, %d ứng viên, giữ %d%s, model %s, %s, %d trích dẫn, %.2fs "
             "(viết lại %s %.2f, nhúng %.2f, tìm %.2f, xếp hạng %.2f, trả lời %.2f)",
             workspace_id,
             len(meeting_ids),
             len(rows),
             len(sources),
+            " (kèm cuộc họp đang diễn ra)" if current_row else "",
             model,
             "thiếu thông tin" if result["insufficient"] else "có câu trả lời",
             len(result["citations"]),

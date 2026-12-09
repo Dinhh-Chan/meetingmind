@@ -319,3 +319,49 @@ def test_quote_candidates_pair_correction():
     candidates = _quote_candidates("Chắc ngày 15 xong. À không, ngày 18 đi chị.")
     assert "Chắc ngày 15 xong. À không, ngày 18 đi chị." in candidates
     assert _quote_candidates("Ok. Chốt PostgreSQL.") == ["Ok.", "Chốt PostgreSQL."]
+
+
+# ---------- bot hỏi về chính cuộc họp đang diễn ra ----------
+
+CURRENT = {
+    "meetingId": "live1",
+    "title": "Họp sprint 9",
+    "content": "Dự án: Meetingmind\nCuộc họp: Họp sprint 9\nNgười tham dự: Lan (thư ký), Hùng",
+}
+
+
+def test_current_meeting_answers_without_index_or_embedding():
+    seen: list[str] = []
+
+    def chat(body):
+        seen.append(body["messages"][-1]["content"])
+        return sse(json.dumps({"answer": "Đang họp dự án Meetingmind [1].", "citations": [1], "insufficient": False}, ensure_ascii=False))
+
+    gateway = Gateway(chat=[chat])
+    searched: list = []
+    result = asyncio.run(make_qa(gateway, searched=searched).ask("ws", "Dự án đang họp là gì?", [], current=CURRENT))
+    # Không có cuộc họp nào để tìm: khỏi nhúng, khỏi tìm, vẫn hỏi model với nguồn cuộc họp hiện tại.
+    assert gateway.calls == ["/v1/chat/completions"] and searched == []
+    assert seen[0].startswith('NGUỒN:\n\n[1] Cuộc họp "Họp sprint 9"') and "Thông tin cuộc họp đang diễn ra" in seen[0]
+    assert result["insufficient"] is False
+    assert result["citations"][0]["sourceType"] == "meeting_info"
+    assert result["citations"][0]["meetingTitle"] == "Họp sprint 9"
+
+
+def test_current_meeting_goes_first_then_indexed_sources():
+    seen: list[str] = []
+
+    def chat(body):
+        seen.append(body["messages"][-1]["content"])
+        return sse(json.dumps({"answer": "Chốt PostgreSQL [2].", "citations": [2], "insufficient": False}, ensure_ascii=False))
+
+    gateway = Gateway(chat=[chat])
+    result = asyncio.run(make_qa(gateway).ask("ws", "Nhóm chốt dùng cơ sở dữ liệu gì?", ["m1"], current=CURRENT))
+    assert seen[0].index("[1] Cuộc họp \"Họp sprint 9\"") < seen[0].index("[2] Cuộc họp \"Họp kiến trúc\"")
+    assert result["citations"][0]["sourceId"] == "tv1"
+
+
+def test_blank_current_meeting_is_ignored():
+    gateway = Gateway()
+    result = asyncio.run(make_qa(gateway).ask("ws", "Đang họp gì?", [], current={**CURRENT, "content": "  "}))
+    assert result["insufficient"] is True and gateway.calls == []
