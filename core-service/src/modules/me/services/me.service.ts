@@ -472,11 +472,20 @@ export class MeService {
         if (!visible.length) return { meetings: [], records };
 
         const ids = visible.map((m) => m._id);
-        const [minutesList, jobs, recordsOf] = await Promise.all([
+        const [minutesList, jobs, recordsOf, participantRows] = await Promise.all([
             this.meetingMinutesService.getMany(null, { meetingId: { $in: ids } }),
             this.processingJobService.getMany(null, { meetingId: { $in: ids } }),
             this.meetingRecordService.recordsFor(userId, visible),
+            this.meetingParticipantService.getMany(null, { meetingId: { $in: ids } }),
         ]);
+        // Người tham dự từng cuộc họp, để danh sách hiện đủ mà không phải mở từng cuộc.
+        const participantsOf = new Map<string, { userId: string; role?: string }[]>();
+        for (const p of participantRows) {
+            if (!p.userId) continue;
+            const list = participantsOf.get(p.meetingId) ?? [];
+            list.push({ userId: p.userId, role: p.role });
+            participantsOf.set(p.meetingId, list);
+        }
         const hasMinutes = new Set(
             minutesList.filter((m) => m.currentVersionId).map((m) => m.meetingId),
         );
@@ -515,6 +524,7 @@ export class MeService {
                     ...meeting,
                     // Người này duyệt được biên bản, đề xuất AI của cuộc họp (PM, người duyệt được chọn…).
                     canApprove: !!view?.seeAll,
+                    participants: participantsOf.get(meeting._id) ?? [],
                     minutesStatus,
                     latestJob: job
                         ? { type: job.type, status: job.status, error: job.error }
