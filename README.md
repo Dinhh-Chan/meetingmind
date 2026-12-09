@@ -68,6 +68,25 @@ duyệt, 2 đã duyệt — cùng transcript có người nói, biên bản, 4 l
 đề mở), 10 task đủ trạng thái `todo/in_progress/blocked/done` (4 task quá hạn), 4 quyết định, ghi chú, phụ thuộc task
 và 5 cảnh báo rủi ro.
 
+### Dữ liệu trình diễn (workspace "Công ty Phần mềm Ánh Dương")
+
+Script [`core-service/scripts/seed-showcase.js`](core-service/scripts/seed-showcase.js) dựng một công ty phần mềm đã
+vận hành vài tháng, dùng tài khoản thật của nhóm làm thành viên chính (tìm theo username, không sửa tài khoản):
+
+```bash
+export SEED_SHOWCASE_MEMBERS="admin=<username>,dinh=<username>,my=<username>,giang=<username>"
+docker compose exec -e SEED_SHOWCASE=1 -e SEED_SHOWCASE_MEMBERS -e SEED_SHOWCASE_DRY_RUN=1 core-service node scripts/seed-showcase.js  # chạy thử
+docker compose exec -e SEED_SHOWCASE=1 -e SEED_SHOWCASE_MEMBERS core-service node scripts/seed-showcase.js
+```
+
+Username của tài khoản thật truyền qua `SEED_SHOWCASE_MEMBERS`, không ghi vào repo.
+
+- 6 dự án (1 đã lưu trữ), 27 cuộc họp: 17 đã duyệt, 2 chờ duyệt, 2 biên bản nháp, 6 sắp diễn ra có agenda; 62 task đủ
+  trạng thái (có quá hạn, bị chặn, phụ thuộc), 25 quyết định, 26 ghi chú, cảnh báo rủi ro.
+- Đồng nghiệp, khách hàng hư cấu có email `@demo.meetingmind.vn` và mật khẩu ngẫu nhiên (không dùng để đăng nhập).
+- Phát lệnh lập chỉ mục tri thức qua outbox nên hỏi đáp và bot trả lời được từ dữ liệu này.
+- Chạy lại thì workspace này về trạng thái ban đầu (ngày tháng tính lại theo hôm nay); thiếu tài khoản thật nào thì dừng.
+
 ## Tài khoản demo
 
 Mật khẩu chung: **`Demo@2026`** (chỉ có sau khi chạy seed).
