@@ -236,6 +236,7 @@ export class MeetingBotService {
             objectKey: payload.objectKey,
             fileId: file._id,
             recordedById: session.requestedById,
+            speakerTimeline: payload.speakerTimeline,
         });
     }
 }

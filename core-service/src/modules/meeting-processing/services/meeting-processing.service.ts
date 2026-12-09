@@ -45,6 +45,7 @@ import { TranscriptSegmentService } from "@module/transcript-segment/services/tr
 import { TranscriptVersionSource } from "@module/transcript-version/common/constant";
 import { TranscriptVersionService } from "@module/transcript-version/services/transcript-version.service";
 import { Injectable, Logger } from "@nestjs/common";
+import { SpeakerTurn, matchMeetSpeakers } from "../common/meet-speakers";
 import { PersonRef, matchPerson, resolveDeadline } from "../common/task-hints";
 
 /**
@@ -67,6 +68,8 @@ export interface StartTranscriptionDto {
     recordedById?: string;
     /** Lần chạy lại sau lỗi: mỗi lần là một job mới cho cùng tệp. */
     attempt?: number;
+    /** Bản ghi của bot Meet: ai đang nói theo thời gian, để đặt tên "Người nói N". */
+    speakerTimeline?: SpeakerTurn[];
 }
 
 /**
@@ -137,17 +140,17 @@ export class MeetingProcessingService {
                 bucket: dto.bucket,
                 objectKey: dto.objectKey,
                 recordedById: dto.recordedById ?? meeting.createdById,
+                ...(dto.speakerTimeline?.length ? { speakerTimeline: dto.speakerTimeline } : {}),
             },
             retryCount: 0,
         });
 
-        // Vân giọng của người tham dự đã đăng ký: AI dùng để gợi ý ai là "Người nói N".
-        const participants = await this.meetingParticipantService.getMany(null, {
-            meetingId: meeting._id,
-        });
-        const voiceProfiles = await this.voiceProfileService.profilesFor([
-            ...new Set(participants.map((p) => p.userId).filter(Boolean)),
-        ]);
+        // Vân giọng đã đăng ký của người tham dự và thành viên dự án: AI dùng để
+        // gợi ý ai là "Người nói N". Cuộc họp bot thường chỉ có người tạo trong danh
+        // sách tham dự, nên phải lấy cả thành viên dự án.
+        const voiceProfiles = await this.voiceProfileService.profilesFor(
+            await this.candidateUserIds(meeting),
+        );
 
         await this.outboxService.emit({
             aggregateType: "meeting",
@@ -175,7 +178,7 @@ export class MeetingProcessingService {
     }
 
     /**
-     * Kết quả ghép vân giọng của AI, chỉ giữ người thật sự tham dự cuộc họp
+     * Kết quả ghép vân giọng của AI, chỉ giữ người tham dự và thành viên dự án
      * (AI chỉ nhận vân giọng của họ, kiểm lại cho chắc).
      */
     private async voiceMatches(
@@ -185,8 +188,8 @@ export class MeetingProcessingService {
         const result = new Map<string, { userId: string; score: number; displayName: string }>();
         const entries = Object.entries(speakerMatches ?? {});
         if (!entries.length) return result;
-        const participants = await this.meetingParticipantService.getMany(null, { meetingId });
-        const allowed = new Set(participants.map((p) => p.userId).filter(Boolean));
+        const meeting = await this.meetingService.getOne(null, { _id: meetingId });
+        const allowed = new Set(meeting ? await this.candidateUserIds(meeting) : []);
         const users = await this.userService.getMany(
             null,
             { _id: { $in: entries.map(([, m]) => m.userId) } },
@@ -199,6 +202,37 @@ export class MeetingProcessingService {
         }
         this.logger.log(`Gợi ý người nói theo giọng: ${result.size}/${entries.length} nhãn`);
         return result;
+    }
+
+    /**
+     * Nhãn chưa nhận ra bằng giọng thì thử theo Google Meet: bot ghi lại ô của ai
+     * sáng lên lúc nói. Tên Meet trùng thành viên thì gắn tài khoản; không trùng
+     * vẫn ghi tên hiển thị để biên bản và AI dùng tên thay cho "Người nói N".
+     */
+    private async addMeetSpeakerMatches(
+        meeting: Meeting,
+        segments: { speakerLabel: string; startMs: number; endMs: number }[],
+        timeline: SpeakerTurn[] | undefined,
+        matches: Map<string, { userId?: string; score: number; displayName: string }>,
+    ) {
+        if (!timeline?.length) return;
+        const meet = matchMeetSpeakers(
+            segments.filter((s) => !matches.has(s.speakerLabel)),
+            timeline,
+        );
+        if (!meet.size) {
+            this.logger.log(`Dòng thời gian Meet (${timeline.length} lượt) chưa đặt được tên nhãn nào`);
+            return;
+        }
+        const people = await this.peopleOf(meeting);
+        for (const [label, m] of meet) {
+            const userId = matchPerson(m.name, people) ?? undefined;
+            const person = userId ? people.find((p) => p.userId === userId) : undefined;
+            matches.set(label, { userId, score: m.share, displayName: person?.name ?? m.name });
+        }
+        this.logger.log(
+            `Gợi ý người nói theo Google Meet: ${meet.size} nhãn (${[...meet.values()].map((m) => m.name).join(", ")})`,
+        );
     }
 
     /** Bước 7: nhận transcript từ AI, ghi thành phiên bản chính thức. */
@@ -275,7 +309,9 @@ export class MeetingProcessingService {
             isCurrent: true,
         });
 
-        const matches = await this.voiceMatches(meeting._id, payload.speakerMatches);
+        const matches: Map<string, { userId?: string; score: number; displayName: string }> =
+            await this.voiceMatches(meeting._id, payload.speakerMatches);
+        await this.addMeetSpeakerMatches(meeting, payload.segments, job?.payload?.speakerTimeline, matches);
 
         let sequence = 0;
         for (const segment of payload.segments) {
@@ -289,7 +325,7 @@ export class MeetingProcessingService {
                 // STT chỉ tách được giọng; khớp vân giọng đã đăng ký thì là gợi ý,
                 // người dùng xác nhận hoặc đổi ở tab Transcript.
                 speakerUserId: match?.userId,
-                identityStatus: match ? SpeakerIdentityStatus.SUGGESTED : SpeakerIdentityStatus.UNKNOWN,
+                identityStatus: match?.userId ? SpeakerIdentityStatus.SUGGESTED : SpeakerIdentityStatus.UNKNOWN,
                 identityScore: match?.score,
                 startMs: segment.startMs,
                 endMs: segment.endMs,
@@ -473,13 +509,10 @@ export class MeetingProcessingService {
         return job;
     }
 
-    /**
-     * Người có thể được giao việc trong cuộc họp: người tham dự và thành viên dự
-     * án, kèm tên hiển thị.
-     */
-    private async peopleOf(
+    /** Người tham dự và thành viên dự án của cuộc họp (id, không trùng). */
+    private async candidateUserIds(
         meeting: Pick<Meeting, "_id" | "workspaceId"> & { projectId?: string | null },
-    ): Promise<PersonRef[]> {
+    ): Promise<string[]> {
         const [participants, members] = await Promise.all([
             this.meetingParticipantService.getMany(null, { meetingId: meeting._id }),
             meeting.projectId
@@ -489,11 +522,21 @@ export class MeetingProcessingService {
                   })
                 : [],
         ]);
-        const ids = [
+        return [
             ...new Set(
                 [...participants.map((p) => p.userId), ...members.map((m) => m.userId)].filter(Boolean),
             ),
         ];
+    }
+
+    /**
+     * Người có thể được giao việc trong cuộc họp: người tham dự và thành viên dự
+     * án, kèm tên hiển thị.
+     */
+    private async peopleOf(
+        meeting: Pick<Meeting, "_id" | "workspaceId"> & { projectId?: string | null },
+    ): Promise<PersonRef[]> {
+        const ids = await this.candidateUserIds(meeting);
         if (!ids.length) return [];
         const users = await this.userService.getMany(null, { _id: { $in: ids } }, {
             enableDataPartition: false,

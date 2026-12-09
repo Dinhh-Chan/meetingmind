@@ -190,6 +190,7 @@ class Worker:
                     "durationMs": result.duration_ms,
                     "sizeBytes": result.bytes,
                     "endReason": result.end_reason.value,
+                    **({"speakerTimeline": result.speaker_timeline} if result.speaker_timeline else {}),
                 },
             )
             log.info("Đã gửi bản ghi %s (%d byte)", object_key, result.bytes)

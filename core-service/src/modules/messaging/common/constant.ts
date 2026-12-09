@@ -218,6 +218,11 @@ export interface RecordingCompletedPayload {
     durationMs: number;
     sizeBytes: number;
     endReason: string;
+    /**
+     * Ai đang nói trong Google Meet theo thời gian (ô người tham gia sáng lên),
+     * mốc tính từ lúc bắt đầu ghi âm. Core dùng để đặt tên cho "Người nói N".
+     */
+    speakerTimeline?: { name: string; startMs: number; endMs: number }[];
 }
 
 /**

@@ -23,6 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from playwright.async_api import BrowserContext, Page, async_playwright
 
 from app.chat import MeetChat
+from app.speakers import SPEAKER_JS, to_timeline
 from app.voice import VoiceAssistant, VoiceClient, VoiceHooks, play_wav
 
 log = logging.getLogger("bot-worker")
@@ -79,6 +80,8 @@ class RecordingResult:
     end_reason: EndReason
     started_at: float = 0
     stats: dict = field(default_factory=dict)
+    # Ai đang nói trong Meet theo thời gian, mốc tính từ lúc bắt đầu ghi (app/speakers.py).
+    speaker_timeline: list = field(default_factory=list)
 
 
 # Chuỗi trên giao diện Meet tiếng Anh (context đặt locale en-US).
@@ -172,6 +175,8 @@ class MeetBot:
         self.chat: MeetChat | None = None
         self._chat_errors = 0
         self._shot = 0
+        self._t0: float | None = None
+        self._tiles_dumped = False
         # Nói bằng giọng cần cả nơi hỏi (Core) lẫn ai-service (chép lời, đọc chữ).
         self.voice_client = voice_client if (self.options.voice and ask) else None
         self.voice: VoiceAssistant | None = None
@@ -254,6 +259,7 @@ class MeetBot:
         page = context.pages[0] if context.pages else await context.new_page()
         self.page = page
         await page.add_init_script(RECORDER_JS)
+        await page.add_init_script(SPEAKER_JS)
 
         await self._status(Status.JOINING)
         await page.goto(with_english_ui(self.join_url), wait_until="domcontentloaded")
@@ -264,12 +270,18 @@ class MeetBot:
         recorder = await self._start_recording()
         started = time.monotonic()
         try:
+            # Mốc 0 của bản ghi trên đồng hồ của trang, để quy đổi lượt nói trong Meet.
+            self._t0 = await page.evaluate("() => performance.now()")
+        except Exception:  # noqa: BLE001 - thiếu mốc thì chỉ mất phần đặt tên theo Meet
+            self._t0 = None
+        try:
             await self._status(Status.RECORDING)
             await self._debug(page, "recording")
             if self.ask:
                 self.chat = MeetChat(page, self.ask, self.options.name, self.options.debug_dir)
             await self._start_voice()
             reason, stats = await self._watch(page, started, recorder)
+            timeline = await self._speaker_timeline(page)
             await _click_first(page, LABEL_LEAVE, timeout=3000)
         finally:
             if self.voice:
@@ -280,7 +292,34 @@ class MeetBot:
         total = self._recorded_bytes()
         duration_ms = int((time.monotonic() - started) * 1000)
         await self._status(Status.LEFT, reason.value)
-        return RecordingResult(self.output, total, duration_ms, reason, started, stats)
+        return RecordingResult(self.output, total, duration_ms, reason, started, stats, timeline)
+
+    async def _speaker_timeline(self, page: Page) -> list:
+        """Lượt nói theo ô người tham gia trong Meet; lỗi thì trả rỗng (Core đặt tên theo giọng như cũ)."""
+        if self._t0 is None:
+            return []
+        try:
+            turns = await page.evaluate("() => window.__mmSpeakers ? window.__mmSpeakers.take() : []")
+        except Exception as err:  # noqa: BLE001
+            log.warning("Không lấy được lượt nói trong Meet: %s", str(err)[:200])
+            return []
+        timeline = to_timeline(turns, self._t0, [self.options.name])
+        names = sorted({t["name"] for t in timeline})
+        log.info("Lượt nói trong Meet: %d lượt, %d người (%s)", len(timeline), len(names), ", ".join(names))
+        return timeline
+
+    async def _dump_tiles_once(self, page: Page) -> None:
+        """Lưu HTML vài ô người tham gia một lần, để chỉnh cách nhận ai đang nói khi Meet đổi giao diện."""
+        if self._tiles_dumped or not self.options.debug_dir:
+            return
+        self._tiles_dumped = True
+        try:
+            html = await page.evaluate("() => window.__mmSpeakers ? window.__mmSpeakers.tilesHtml() : ''")
+            if html:
+                self.options.debug_dir.mkdir(parents=True, exist_ok=True)
+                (self.options.debug_dir / "tiles.html").write_text(html, encoding="utf-8")
+        except Exception:  # noqa: BLE001 - chỉ để dò lỗi
+            pass
 
     async def _join(self, page: Page) -> None:
         # Hộp thoại hỏi quyền mic/camera xuất hiện vài giây sau khi trang tải.
@@ -421,4 +460,10 @@ class MeetBot:
                     rtp = await page.evaluate("() => window.__mmRecorder.rtp()")
                 except Exception as err:  # noqa: BLE001 - chỉ để chẩn đoán, không được làm hỏng phiên ghi
                     rtp = {"error": str(err)[:120]}
-                log.info("Đang ghi %.0fs: %s | âm thanh nhận về: %s", elapsed, stats, rtp)
+                try:
+                    speaking = await page.evaluate("() => window.__mmSpeakers ? window.__mmSpeakers.summary() : null")
+                except Exception as err:  # noqa: BLE001 - chỉ để chẩn đoán
+                    speaking = {"error": str(err)[:120]}
+                log.info("Đang ghi %.0fs: %s | âm thanh nhận về: %s | ai đang nói (giây): %s", elapsed, stats, rtp, speaking)
+                if elapsed > 60:
+                    await self._dump_tiles_once(page)
