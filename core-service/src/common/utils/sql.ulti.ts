@@ -479,8 +479,12 @@ class SqlUtilLoader {
                 case "$inc": {
                     updateOperator = Object.keys(updateValue).reduce(
                         (op, field) => {
+                            const amount = Number(updateValue[field]);
+                            if (!Number.isFinite(amount)) {
+                                throw new Error(`$inc ${field} phải là số`);
+                            }
                             op[field] = literal(
-                                `"${field}" + ${updateValue[field]}`,
+                                `${this.quoteIdent(field)} + ${amount}`,
                             );
                             return op;
                         },
@@ -498,6 +502,11 @@ class SqlUtilLoader {
         return res;
     }
 
+    /** Tên cột trong SQL thô: bọc nháy kép, nhân đôi nháy kép bên trong. */
+    private quoteIdent(name: unknown) {
+        return `"${String(name).replace(/"/g, '""')}"`;
+    }
+
     private getRawValue(value: unknown) {
         if (value == null) {
             return "NULL";
@@ -510,7 +519,9 @@ class SqlUtilLoader {
             }
             case "string":
             case "symbol": {
-                return `'${String(value)}'`;
+                // Nhân đôi dấu nháy đơn để giá trị không thoát khỏi chuỗi SQL
+                // (standard_conforming_strings bật mặc định nên "\\" không phải ký tự thoát).
+                return `'${String(value).replace(/'/g, "''")}'`;
             }
             case "object": {
                 if (Array.isArray(value)) {
@@ -527,7 +538,8 @@ class SqlUtilLoader {
     conditionToListRawQuery(condition: unknown) {
         condition = condition || {};
         return Object.keys(condition).map(
-            (map, key) => `"${key}" = ${this.getRawValue(condition[key])}`,
+            (key) =>
+                `${this.quoteIdent(key)} = ${this.getRawValue(condition[key])}`,
         );
     }
 
@@ -537,46 +549,46 @@ class SqlUtilLoader {
             .map((item) => {
                 switch (item.operator) {
                     case OperatorType.START_WITH: {
-                        return `"${String(item.field)}" ilike ${this.getRawValue(`${String(item.values?.[0])}%`)}`;
+                        return `${this.quoteIdent(item.field)} ilike ${this.getRawValue(`${String(item.values?.[0])}%`)}`;
                     }
                     case OperatorType.END_WITH: {
-                        return `"${String(item.field)}" ilike ${this.getRawValue(`%${String(item.values?.[0])}`)}`;
+                        return `${this.quoteIdent(item.field)} ilike ${this.getRawValue(`%${String(item.values?.[0])}`)}`;
                     }
                     case OperatorType.CONTAIN: {
-                        return `"${String(item.field)}" ilike ${this.getRawValue(`%${String(item.values?.[0])}%`)}`;
+                        return `${this.quoteIdent(item.field)} ilike ${this.getRawValue(`%${String(item.values?.[0])}%`)}`;
                     }
                     case OperatorType.NOT_CONTAIN: {
-                        return `"${String(item.field)}" not ilike ${this.getRawValue(`%${String(item.values?.[0])}%`)}`;
+                        return `${this.quoteIdent(item.field)} not ilike ${this.getRawValue(`%${String(item.values?.[0])}%`)}`;
                     }
                     case OperatorType.EQUAL: {
-                        return `"${String(item.field)}" = ${this.getRawValue(item.values?.[0])}`;
+                        return `${this.quoteIdent(item.field)} = ${this.getRawValue(item.values?.[0])}`;
                     }
                     case OperatorType.NOT_EQUAL: {
-                        return `"${String(item.field)}" is distinct from ${this.getRawValue(item.values?.[0])}`;
+                        return `${this.quoteIdent(item.field)} is distinct from ${this.getRawValue(item.values?.[0])}`;
                     }
                     case OperatorType.LESS_EQUAL: {
-                        return `"${String(item.field)}" <= ${this.getRawValue(item.values?.[0])}`;
+                        return `${this.quoteIdent(item.field)} <= ${this.getRawValue(item.values?.[0])}`;
                     }
                     case OperatorType.LESS_THAN: {
-                        return `"${String(item.field)}" < ${this.getRawValue(item.values?.[0])}`;
+                        return `${this.quoteIdent(item.field)} < ${this.getRawValue(item.values?.[0])}`;
                     }
                     case OperatorType.GREAT_EQUAL: {
-                        return `"${String(item.field)}" >= ${this.getRawValue(item.values?.[0])}`;
+                        return `${this.quoteIdent(item.field)} >= ${this.getRawValue(item.values?.[0])}`;
                     }
                     case OperatorType.GREAT_THAN: {
-                        return `"${String(item.field)}" > ${this.getRawValue(item.values?.[0])}`;
+                        return `${this.quoteIdent(item.field)} > ${this.getRawValue(item.values?.[0])}`;
                     }
                     case OperatorType.INCLUDE: {
-                        return `"${String(item.field)}" in ${this.getRawValue(item.values)}`;
+                        return `${this.quoteIdent(item.field)} in ${this.getRawValue(item.values)}`;
                     }
                     case OperatorType.NOT_INCLUDE: {
-                        return `"${String(item.field)}" not in ${this.getRawValue(item.values)}`;
+                        return `${this.quoteIdent(item.field)} not in ${this.getRawValue(item.values)}`;
                     }
                     case OperatorType.NULL: {
-                        return `"${String(item.field)}" is null`;
+                        return `${this.quoteIdent(item.field)} is null`;
                     }
                     case OperatorType.NOT_NULL: {
-                        return `"${String(item.field)}" is not null`;
+                        return `${this.quoteIdent(item.field)} is not null`;
                     }
                     default: {
                         return null;

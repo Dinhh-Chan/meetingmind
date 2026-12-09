@@ -1,7 +1,8 @@
 name: meetingmind
 
 x-nest-environment: &nest-environment
-  SERVER_ENV: development
+  # Máy chủ thật đặt SERVER_ENV=production trong .env: lỗi trả về không kèm stack trace, tắt log SQL.
+  SERVER_ENV: ${SERVER_ENV:-development}
   JWT_SECRET: ${JWT_SECRET:-meetingmind_jwt_secret}
   JWT_EXP: 3600
   JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-meetingmind_refresh_secret}
