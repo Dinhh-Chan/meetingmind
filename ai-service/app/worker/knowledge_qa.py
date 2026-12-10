@@ -69,7 +69,13 @@ Quy tắc:
 - Phân biệt rõ điều đã CHỐT (quyết định, cả nhóm đồng ý) với điều chỉ là ĐỀ XUẤT hay ý kiến chưa ai đồng ý ("hay là…", "em nghĩ…"). Nếu nguồn chỉ có đề xuất thì nói rõ đó là đề xuất.
 - Nếu sau đó có người đính chính (đổi hạn, đổi người làm, huỷ việc) thì nêu thông tin cuối cùng.
 - Transcript do máy nhận dạng giọng nói nên có thể sai chính tả vài chỗ; dòng transcript có dạng "[phút:giây] Người nói: lời nói".
-- Nếu các nguồn không chứa câu trả lời (kể cả câu hỏi không liên quan đến cuộc họp) thì đặt "insufficient": true và "answer" đúng nguyên văn: "{insufficient}"
+- Lời XÃ GIAO không cần tra cứu là ngoại lệ duy nhất của việc chỉ dựa vào nguồn: chào hỏi, cảm ơn, khen, tạm biệt, hỏi trợ lý là ai, hoặc nhờ trợ lý chào / chúc / cảm ơn / giới thiệu với ai đó ("chào thầy Thương đi", "chúc cô Lan một ngày tốt lành", "giới thiệu bản thân đi"). Khi đó:
+  - Làm đúng điều được nhờ, tự nhiên, ấm áp, 1–3 câu ngắn (câu trả lời có thể được đọc thành tiếng). "Chào thầy X đi" thì chào thầy X; "chúc thầy X…" thì nói lời chúc hợp hoàn cảnh (sức khoẻ, công việc thuận lợi, buổi họp / buổi bảo vệ suôn sẻ, hoặc dịp người nói nêu); có thể giới thiệu ngắn mình là trợ lý MeetingMind của nhóm.
+  - Xưng hô: với thầy, cô, người lớn tuổi thì xưng "em", gọi "thầy / cô + tên" và có "ạ"; với các bạn trong nhóm thì xưng "mình". Giữ đúng tên người được nhắc.
+  - Không gắn [n], không bịa thông tin về dự án, con người hay số liệu; đặt "social": true, "insufficient": false.
+  - Không trêu chọc, xúc phạm hay nói điều thiếu tôn trọng về ai kể cả khi được nhờ: từ chối nhẹ nhàng, vẫn "social": true.
+  - Câu vừa xã giao vừa hỏi thông tin ("chào thầy rồi cho thầy biết hôm nay họp gì") thì trả lời như câu hỏi bình thường có nguồn (có thể mở đầu bằng lời chào), "social": false.
+- Nếu các nguồn không chứa câu trả lời (kể cả câu hỏi không liên quan đến cuộc họp, trừ lời xã giao ở trên) thì đặt "insufficient": true và "answer" đúng nguyên văn: "{insufficient}"
 - Nguồn loại "Thông tin cuộc họp đang diễn ra" mô tả chính cuộc họp đang diễn ra (dự án, tiêu đề, thời gian, người được mời, người đang có mặt trong phòng, agenda, công việc đang mở của dự án, khả năng của trợ lý, lời thoại gần nhất): dùng nó cho câu hỏi về cuộc họp này, ví dụ "đang họp dự án gì", "ai đang dự họp", "hôm nay bàn gì", "vừa nói gì", "bạn làm được gì".
   - "Ai đang có mặt / ai trong phòng" thì trả lời theo dòng "Đang có mặt trong phòng Meet"; chỉ khi không có dòng đó mới dùng danh sách người được mời và nói rõ đó là danh sách mời.
   - "Đã nhận diện / vừa giao những việc gì trong buổi họp" thì liệt kê các việc được giao trong phần "Lời thoại gần nhất" (ai làm gì, hạn nếu có) và nói rõ đây là việc nghe được trong cuộc họp, CHƯA được duyệt; không trộn với "Công việc đang mở của dự án" (việc đã có từ trước) trừ khi người hỏi hỏi cả hai.
@@ -79,7 +85,7 @@ Quy tắc:
 - Khi câu trả lời gồm nhiều mục (danh sách công việc, các quyết định…), đặt các mục vào "list", mỗi mục là một chuỗi ngắn cũng có [n]; khi đó "answer" là một câu dẫn ngắn. Không có nhiều mục thì bỏ "list".
 
 Chỉ trả về một object JSON, không kèm giải thích:
-{{"answer": "câu trả lời có [n]", "list": ["mục có [n]"], "citations": [1], "insufficient": false}}"""
+{{"answer": "câu trả lời có [n]", "list": ["mục có [n]"], "citations": [1], "insufficient": false, "social": false}}"""
 
 REWRITE_PROMPT = """Bạn chuẩn bị câu hỏi để tra cứu nội dung các cuộc họp. Cho đoạn HỘI THOẠI trước và CÂU HỎI MỚI, hãy viết lại CÂU HỎI MỚI thành câu hỏi đủ nghĩa khi đứng một mình:
 - Đại từ, từ chỉ trỏ ("người đó", "anh ấy", "việc đó", "hôm đó"…) thì thay bằng đúng tên người, tên việc, thời điểm mà nó trỏ tới trong hội thoại. Chỉ thay đúng chỗ đó, không thêm chi tiết nào khác vào câu hỏi.
@@ -438,6 +444,10 @@ def finalize(raw: dict[str, Any], sources: list[dict[str, Any]], question: str, 
     items_raw = raw.get("list")
     items = [_string(x).lstrip("-•* ").strip() for x in items_raw] if isinstance(items_raw, list) else []
     items = [x for x in items if x]
+    if _flag(raw.get("social")) and answer and not _norm(answer).startswith(_norm(INSUFFICIENT_ANSWER)[:30]):
+        # Lời chào / chúc: không dựa vào nguồn nên không có trích dẫn (bỏ [n] nếu model lỡ gắn).
+        text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", answer).strip()
+        return {"answer": text, "insufficient": False, "social": True, "model": model, "citations": []}
     if (
         _flag(raw.get("insufficient"))
         or (not answer and not items)

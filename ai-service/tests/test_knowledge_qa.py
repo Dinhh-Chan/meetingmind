@@ -110,6 +110,28 @@ def test_finalize_builds_citations_with_line_time_and_quote():
     assert "list" not in result
 
 
+def test_finalize_social_reply_has_no_citations():
+    raw = {"answer": "Em chào thầy Thương ạ! Em là trợ lý MeetingMind của nhóm [1].", "social": True, "insufficient": False}
+    result = finalize(raw, ROWS, "chào thầy Thương đi", "GLM-5.2")
+    assert result == {
+        "answer": "Em chào thầy Thương ạ! Em là trợ lý MeetingMind của nhóm.",
+        "insufficient": False,
+        "social": True,
+        "model": "GLM-5.2",
+        "citations": [],
+    }
+    # Model đánh dấu xã giao nhưng lại trả câu "thiếu thông tin": vẫn là thiếu thông tin.
+    assert finalize({"answer": INSUFFICIENT_ANSWER, "social": True}, ROWS, "x", "m")["insufficient"] is True
+    assert finalize({"answer": "", "social": True}, ROWS, "x", "m")["insufficient"] is True
+
+
+def test_system_prompt_allows_greetings_and_wishes():
+    from app.worker.knowledge_qa import SYSTEM_PROMPT
+
+    prompt = SYSTEM_PROMPT.format(insufficient=INSUFFICIENT_ANSWER)
+    assert "XÃ GIAO" in prompt and '"social": true' in prompt and "chào thầy Thương" in prompt
+
+
 def test_finalize_insufficient_uses_exact_sentence():
     raw = {"answer": "Không biết giá vàng.", "citations": [1], "insufficient": True}
     result = finalize(raw, ROWS, "Giá vàng hôm nay?", "GLM-5.2")

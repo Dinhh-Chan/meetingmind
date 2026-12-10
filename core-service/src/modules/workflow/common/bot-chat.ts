@@ -109,6 +109,7 @@ export const BOT_CAPABILITIES = [
     "Trợ lý MeetingMind trong cuộc họp này làm được:",
     "- Ghi âm cuộc họp.",
     '- Trả lời câu hỏi qua khung chat Meet hoặc bằng giọng nói (bắt đầu câu bằng "Trợ lý ơi"): về cuộc họp đang diễn ra (dự án, agenda, người được mời, người đang có mặt, những gì vừa được nói), về các cuộc họp trước và tài liệu của dự án, kèm nguồn.',
+    '- Chào hỏi, chúc, cảm ơn, giới thiệu bản thân khi được nhờ (ví dụ "Trợ lý ơi, chào thầy cô đi", "Trợ lý ơi, chúc mọi người buổi họp vui vẻ").',
     "- Sau cuộc họp: chép lời có tách người nói, viết biên bản, đề xuất công việc (người làm, hạn) gắn với câu nói gốc để PM duyệt; việc đã duyệt lên bảng Kanban và đồng bộ Trello, Telegram.",
     "Trợ lý KHÔNG tự tạo, sửa, xoá công việc, không gửi email, không đổi lịch họp hay mời thêm người. Muốn giao việc thì nói rõ trong cuộc họp ai làm gì, hạn khi nào; sau buổi họp AI sẽ đề xuất để PM duyệt.",
 ].join("\n");
