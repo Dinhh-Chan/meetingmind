@@ -181,3 +181,49 @@ def test_mic_luon_tat_lai_khi_phat_loi():
 
     asyncio.run(run())
     assert fake.events[-1] == ("mic", False)
+
+
+def test_nho_loi_thoai_gan_nhat_kem_nguoi_noi_bo_cau_goi_bot(monkeypatch):
+    fake = Fake()
+    hooks = fake.hooks()
+    windows = []
+
+    async def speaker(from_ago, to_ago):
+        windows.append((from_ago, to_ago))
+        return "My Hoàng"
+
+    hooks.speaker = speaker
+    clock = [1000.0]
+    monkeypatch.setattr(voice.time, "monotonic", lambda: clock[0])
+
+    async def run():
+        a = VoiceAssistant(hooks)  # bắt đầu nghe ở giây 1000
+        clock[0] = 1065.0
+        await a.remember("Lan làm API đăng nhập, hạn thứ sáu", ended=1064.0, duration_s=4.0)
+        await a.remember("Trợ lý ơi ai đang họp", ended=1064.5, duration_s=1.0)
+        hooks.speaker = None
+        await a.remember("Ok chốt vậy", ended=1065.0, duration_s=1.0)
+        first = a.recent()
+        clock[0] = 1065.0 + voice.HEARD_WINDOW_S + 1
+        return first, a.recent()
+
+    first, later = asyncio.run(run())
+    assert first == [
+        {"atSec": 60, "text": "Lan làm API đăng nhập, hạn thứ sáu", "speaker": "My Hoàng"},
+        {"atSec": 64, "text": "Ok chốt vậy"},
+    ]
+    # Hỏi ai nói trong đúng khoảng câu đó: từ 5 giây trước tới 1 giây trước.
+    assert windows == [(5.0, 1.0)]
+    assert later == []
+
+
+def test_cau_hoi_sau_khi_goi_ten_khong_vao_loi_thoai():
+    fake = Fake()
+
+    async def run():
+        a = VoiceAssistant(fake.hooks())
+        await a.on_text("Trợ lý ơi")
+        await a.remember("ai phụ trách phần slide", ended=voice.time.monotonic(), duration_s=1.0)
+        return a.recent()
+
+    assert asyncio.run(run()) == []

@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from playwright.async_api import BrowserContext, Page, async_playwright
 
 from app.chat import MeetChat
-from app.speakers import SPEAKER_JS, to_timeline
+from app.speakers import SPEAKER_JS, clean_names, to_timeline
 from app.voice import VoiceAssistant, VoiceClient, VoiceHooks, play_wav
 
 log = logging.getLogger("bot-worker")
@@ -162,7 +162,7 @@ class MeetBot:
         options: BotOptions | None = None,
         on_status: Callable[[Status, str | None], Awaitable[None]] | None = None,
         stop_event: asyncio.Event | None = None,
-        ask: Callable[[str, str], Awaitable[str | None]] | None = None,
+        ask: Callable[[str, str, dict], Awaitable[str | None]] | None = None,
         voice_client: VoiceClient | None = None,
     ) -> None:
         self.join_url = join_url
@@ -278,7 +278,7 @@ class MeetBot:
             await self._status(Status.RECORDING)
             await self._debug(page, "recording")
             if self.ask:
-                self.chat = MeetChat(page, self.ask, self.options.name, self.options.debug_dir)
+                self.chat = MeetChat(page, self._ask, self.options.name, self.options.debug_dir)
             await self._start_voice()
             reason, stats = await self._watch(page, started, recorder)
             timeline = await self._speaker_timeline(page)
@@ -402,12 +402,13 @@ class MeetBot:
             return
         await self.set_mic(False)  # phòng khi Meet bật lại mic lúc được duyệt vào
         hooks = VoiceHooks(
-            ask=self.ask,
+            ask=self._ask,
             transcribe=self.voice_client.transcribe,
             tts=self.voice_client.tts,
             play=play_wav,
             set_mic=self.set_mic,
             post_chat=self.chat.send if self.chat else None,
+            speaker=self._speaker_between,
         )
         self.voice = VoiceAssistant(hooks)
         try:
@@ -415,6 +416,34 @@ class MeetBot:
         except Exception as err:  # noqa: BLE001 - không nghe được giọng thì vẫn ghi âm bình thường
             log.warning("Không bật được chế độ hỏi bằng giọng nói: %s", str(err)[:200])
             self.voice = None
+
+    async def _ask(self, question: str, sender: str) -> str | None:
+        """Hỏi Core, gửi kèm người đang có mặt và lời thoại gần nhất của phòng."""
+        assert self.ask
+        return await self.ask(question, sender, await self._live_context())
+
+    async def _live_context(self) -> dict:
+        ctx: dict = {}
+        if self.page:
+            try:
+                names = await self.page.evaluate("() => window.__mmSpeakers ? window.__mmSpeakers.present() : null")
+                if isinstance(names, list):
+                    ctx["presentParticipants"] = clean_names(names, [self.options.name])
+            except Exception as err:  # noqa: BLE001 - thiếu danh sách thì Core dùng danh sách mời
+                log.warning("Không đọc được ai đang trong phòng: %s", str(err)[:200])
+        if self.voice:
+            ctx["recentTranscript"] = self.voice.recent()
+        return ctx
+
+    async def _speaker_between(self, from_ago_s: float, to_ago_s: float) -> str | None:
+        if not self.page:
+            return None
+        name = await self.page.evaluate(
+            "([a, b]) => window.__mmSpeakers ? window.__mmSpeakers.dominant(a, b) : ''",
+            [from_ago_s * 1000, to_ago_s * 1000],
+        )
+        names = clean_names([name], [self.options.name]) if name else []
+        return names[0] if names else None
 
     async def _poll_chat(self) -> None:
         """Đọc chat mỗi nhịp; lỗi chỉ ghi log (vài lần đầu), không ảnh hưởng ghi âm."""

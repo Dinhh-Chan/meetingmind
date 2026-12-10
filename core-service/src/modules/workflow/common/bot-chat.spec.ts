@@ -3,6 +3,8 @@ import {
     formatBotAnswer,
     MAX_BOT_ANSWER,
     MAX_MEETING_CONTEXT,
+    liveNames,
+    liveTranscript,
     meetingContextText,
     plainText,
 } from "./bot-chat";
@@ -99,9 +101,12 @@ describe("meetingContextText", () => {
             "Thời gian: 09/12/2026 21:36 – 09/12/2026 22:36",
         );
         expect(text).toContain(
-            "Người tham dự: Administrator (thư ký), My Hoàng",
+            "Người được mời (danh sách trên MeetingMind): Administrator (thư ký), My Hoàng",
         );
         expect(text).not.toContain("MeetingMind Bot");
+        // Bot không gửi danh sách người có mặt: không bịa dòng đó.
+        expect(text).not.toContain("Đang có mặt");
+        expect(text).toContain("Trợ lý KHÔNG tự tạo, sửa, xoá công việc");
         expect(text).toContain("1. Chốt phạm vi sprint");
         expect(text).toContain(
             "- Quay video demo (đang làm, phụ trách: My Hoàng, hạn 12/12/2026)",
@@ -122,5 +127,88 @@ describe("meetingContextText", () => {
         expect(text).toContain("Agenda: chưa có");
         expect(text).toContain("… và 385 việc khác");
         expect(text.length).toBeLessThanOrEqual(MAX_MEETING_CONTEXT);
+    });
+
+    it("nêu người đang có mặt (bỏ trùng) và lời thoại gần nhất, đánh dấu chưa duyệt", () => {
+        const text = meetingContextText({
+            title: "Họp sprint 9",
+            participants: [{ name: "My Hoàng" }],
+            present: ["My Hoàng", "Khách Lan", "My Hoàng", "  "],
+            agenda: [],
+            openTasks: [],
+            recent: [
+                {
+                    atSec: 65,
+                    speaker: "My Hoàng",
+                    text: "Lan làm API đăng nhập,\nhạn thứ sáu",
+                },
+                { text: "   " },
+                { atSec: 3725, text: "Ok chốt vậy" },
+            ],
+        });
+        expect(text).toContain(
+            "Đang có mặt trong phòng Meet (theo các ô bot nhìn thấy): My Hoàng, Khách Lan",
+        );
+        expect(text).toContain("CHƯA được duyệt");
+        expect(text).toContain(
+            "[01:05] My Hoàng: Lan làm API đăng nhập, hạn thứ sáu",
+        );
+        expect(text).toContain("[1:02:05] Ok chốt vậy");
+        // Khả năng của trợ lý nằm trước lời thoại.
+        expect(text.indexOf("Trợ lý MeetingMind")).toBeLessThan(
+            text.indexOf("Lời thoại gần nhất"),
+        );
+    });
+
+    it("gửi danh sách rỗng thì ghi chưa đọc được", () => {
+        const text = meetingContextText({
+            title: "Họp",
+            participants: [],
+            present: [],
+            agenda: [],
+            openTasks: [],
+        });
+        expect(text).toContain(
+            "Đang có mặt trong phòng Meet (theo các ô bot nhìn thấy): chưa đọc được",
+        );
+        expect(text).not.toContain("Lời thoại gần nhất");
+    });
+
+    it("lời thoại dài: giữ câu mới nhất, không vượt giới hạn", () => {
+        const recent = Array.from({ length: 200 }, (_, n) => ({
+            atSec: n * 10,
+            speaker: "A",
+            text: `Câu số ${n} ${"y".repeat(200)}`,
+        }));
+        const text = meetingContextText({
+            title: "Họp",
+            participants: [],
+            agenda: [],
+            openTasks: [],
+            recent,
+        });
+        expect(text.length).toBeLessThanOrEqual(MAX_MEETING_CONTEXT);
+        expect(text).toContain("Câu số 199 ");
+        expect(text).not.toContain("Câu số 0 ");
+        expect(text).toContain("Trợ lý KHÔNG");
+    });
+});
+
+describe("liveNames / liveTranscript", () => {
+    it("bỏ giá trị sai kiểu từ bot", () => {
+        expect(liveNames(undefined)).toBeUndefined();
+        expect(liveNames(["An", 3, "", null, "Bình"])).toEqual(["An", "Bình"]);
+        expect(
+            liveTranscript([
+                { text: "xin chào", speaker: "An", atSec: 1 },
+                { text: 5 },
+                "chuỗi",
+                { text: "ok", speaker: 7, atSec: "1" },
+            ]),
+        ).toEqual([
+            { text: "xin chào", speaker: "An", atSec: 1 },
+            { text: "ok", speaker: undefined, atSec: undefined },
+        ]);
+        expect(liveTranscript("x")).toEqual([]);
     });
 });

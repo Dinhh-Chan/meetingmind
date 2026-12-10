@@ -93,6 +93,60 @@ const TASK_STATUS_LABEL: Record<string, string> = {
     blocked: "bị chặn",
 };
 
+/** Lời thoại gần nhất bot nghe được trong phòng (máy chép, chưa ai duyệt). */
+export interface LiveUtterance {
+    /** Giây tính từ lúc bot bắt đầu nghe. */
+    atSec?: number;
+    speaker?: string;
+    text: string;
+}
+
+/**
+ * Bot làm được gì: để AI trả lời câu "bạn làm được gì", và nói rõ việc bot
+ * KHÔNG làm (tạo/sửa task…) thay vì để người hỏi tưởng lệnh đã được thực hiện.
+ */
+export const BOT_CAPABILITIES = [
+    "Trợ lý MeetingMind trong cuộc họp này làm được:",
+    "- Ghi âm cuộc họp.",
+    '- Trả lời câu hỏi qua khung chat Meet hoặc bằng giọng nói (bắt đầu câu bằng "Trợ lý ơi"): về cuộc họp đang diễn ra (dự án, agenda, người được mời, người đang có mặt, những gì vừa được nói), về các cuộc họp trước và tài liệu của dự án, kèm nguồn.',
+    "- Sau cuộc họp: chép lời có tách người nói, viết biên bản, đề xuất công việc (người làm, hạn) gắn với câu nói gốc để PM duyệt; việc đã duyệt lên bảng Kanban và đồng bộ Trello, Telegram.",
+    "Trợ lý KHÔNG tự tạo, sửa, xoá công việc, không gửi email, không đổi lịch họp hay mời thêm người. Muốn giao việc thì nói rõ trong cuộc họp ai làm gì, hạn khi nào; sau buổi họp AI sẽ đề xuất để PM duyệt.",
+].join("\n");
+
+const MAX_PRESENT = 50;
+const MAX_UTTERANCE = 500;
+
+/** Số dòng lời thoại tối đa nhận từ bot (bot đã cắt trước, đây là chặn thêm). */
+const MAX_LIVE_LINES = 200;
+
+/**
+ * Danh sách tên từ bot-worker (tin qua hàng đợi nội bộ nhưng vẫn là dữ liệu
+ * đọc từ trang Meet): chỉ giữ chuỗi, bỏ rỗng. undefined khi bot không gửi, để
+ * phân biệt với "gửi nhưng chưa đọc được ai".
+ */
+export function liveNames(value: unknown): string[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    return value
+        .filter((n): n is string => typeof n === "string" && !!n.trim())
+        .slice(0, MAX_PRESENT * 2);
+}
+
+export function liveTranscript(value: unknown): LiveUtterance[] {
+    if (!Array.isArray(value)) return [];
+    const out: LiveUtterance[] = [];
+    for (const raw of value.slice(-MAX_LIVE_LINES)) {
+        if (!raw || typeof raw !== "object") continue;
+        const u = raw as Record<string, unknown>;
+        if (typeof u.text !== "string" || !u.text.trim()) continue;
+        out.push({
+            text: u.text,
+            speaker: typeof u.speaker === "string" ? u.speaker : undefined,
+            atSec: typeof u.atSec === "number" ? u.atSec : undefined,
+        });
+    }
+    return out;
+}
+
 export interface MeetingContextInput {
     title: string;
     description?: string;
@@ -101,6 +155,8 @@ export interface MeetingContextInput {
     start?: Date | string;
     end?: Date | string;
     participants: { name: string; role?: string }[];
+    /** Tên đang hiện trong các ô của phòng Meet (bot đọc), không gồm bot. */
+    present?: string[];
     agenda: { title: string }[];
     openTasks: {
         title: string;
@@ -108,6 +164,22 @@ export interface MeetingContextInput {
         assignee?: string;
         deadline?: Date | string;
     }[];
+    /** Lời thoại gần nhất, cũ trước mới sau. */
+    recent?: LiveUtterance[];
+}
+
+/** mm:ss (hoặc h:mm:ss) từ số giây. */
+function clock(sec: number) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+    const ss = String(s % 60).padStart(2, "0");
+    return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Một dòng gọn, bỏ ký tự xuống dòng để không giả được dòng tiêu đề khác. */
+function oneLine(text: string | undefined, max: number) {
+    return (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 /** dd/mm/yyyy HH:mm theo giờ Việt Nam. */
@@ -152,8 +224,24 @@ export function meetingContextText(i: MeetingContextInput): string {
             return role ? `${p.name.trim()} (${role})` : p.name.trim();
         });
     lines.push(
-        `Người tham dự: ${people.length ? people.join(", ") : "chưa có danh sách"}`,
+        `Người được mời (danh sách trên MeetingMind): ${people.length ? people.join(", ") : "chưa có danh sách"}`,
     );
+    if (i.present) {
+        const here = [
+            ...new Set(i.present.map((n) => oneLine(n, 80)).filter(Boolean)),
+        ];
+        const shown = here.slice(0, MAX_PRESENT);
+        lines.push(
+            `Đang có mặt trong phòng Meet (theo các ô bot nhìn thấy): ${
+                shown.length
+                    ? shown.join(", ") +
+                      (here.length > shown.length
+                          ? ` và ${here.length - shown.length} người khác`
+                          : "")
+                    : "chưa đọc được"
+            }`,
+        );
+    }
 
     if (i.agenda.length) {
         lines.push("Agenda:");
@@ -178,8 +266,30 @@ export function meetingContextText(i: MeetingContextInput): string {
         if (i.openTasks.length > tasks.length)
             lines.push(`… và ${i.openTasks.length - tasks.length} việc khác`);
     }
-    const text = lines.join("\n");
-    return text.length > MAX_MEETING_CONTEXT
-        ? `${text.slice(0, MAX_MEETING_CONTEXT - 1)}…`
-        : text;
+    lines.push(BOT_CAPABILITIES);
+
+    let text = lines.join("\n");
+    if (text.length > MAX_MEETING_CONTEXT - 1)
+        text = `${text.slice(0, MAX_MEETING_CONTEXT - 1)}…`;
+
+    // Lời thoại để cuối, lấy từ câu mới nhất ngược lên cho vừa chỗ còn lại.
+    const header =
+        "Lời thoại gần nhất trong cuộc họp (máy chép tự động, có thể sai chữ; việc được giao ở đây CHƯA được duyệt thành công việc chính thức):";
+    const said: string[] = [];
+    let room = MAX_MEETING_CONTEXT - text.length - header.length - 2;
+    for (const u of [...(i.recent ?? [])].reverse()) {
+        const body = oneLine(u.text, MAX_UTTERANCE);
+        if (!body) continue;
+        const who = oneLine(u.speaker, 80);
+        const at =
+            typeof u.atSec === "number" && Number.isFinite(u.atSec)
+                ? `[${clock(u.atSec)}] `
+                : "";
+        const line = `${at}${who ? `${who}: ` : ""}${body}`;
+        if (line.length + 1 > room) break;
+        said.unshift(line);
+        room -= line.length + 1;
+    }
+    if (said.length) text += `\n${header}\n${said.join("\n")}`;
+    return text;
 }

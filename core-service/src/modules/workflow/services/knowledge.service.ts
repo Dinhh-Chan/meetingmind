@@ -47,6 +47,8 @@ import {
     BOT_ANSWER_NO_ACCESS,
     BOT_ANSWER_UNAVAILABLE,
     formatBotAnswer,
+    liveNames,
+    liveTranscript,
     meetingContextText,
 } from "../common/bot-chat";
 
@@ -255,7 +257,7 @@ export class KnowledgeService {
                 currentMeeting = {
                     meetingId: meeting._id,
                     title: meeting.title,
-                    content: await this.currentMeetingContext(meeting),
+                    content: await this.currentMeetingContext(meeting, p),
                 };
             } catch (err) {
                 this.logger.warn(
@@ -286,7 +288,13 @@ export class KnowledgeService {
     }
 
     /** Dự án, giờ, người dự, agenda và việc đang mở của dự án — cho bot trả lời về chính cuộc họp. */
-    private async currentMeetingContext(meeting: Meeting): Promise<string> {
+    private async currentMeetingContext(
+        meeting: Meeting,
+        live?: Pick<
+            BotChatAskedPayload,
+            "presentParticipants" | "recentTranscript"
+        >,
+    ): Promise<string> {
         const [project, participants, agenda, tasks] = await Promise.all([
             meeting.projectId
                 ? this.projectService.getOne(null, {
@@ -350,6 +358,8 @@ export class KnowledgeService {
                     "",
                 role: p.role,
             })),
+            present: liveNames(live?.presentParticipants),
+            recent: liveTranscript(live?.recentTranscript),
             agenda: [...agenda]
                 .sort((a, b) => a.sequence - b.sequence)
                 .map((a) => ({ title: a.title })),

@@ -52,7 +52,17 @@ async () => {
   // Bố cục nhảy: mọi ô cùng đổi một lần, không phải ai đang nói.
   document.querySelectorAll('[data-participant-id] .ind').forEach((el) => el.classList.toggle('moved'));
   await sleep(1500);
-  return { t0, turns: window.__mmSpeakers.take() };
+  const now = performance.now();
+  const S = window.__mmSpeakers;
+  return {
+    t0,
+    turns: S.take(),
+    present: S.present(),
+    // Ai nói trong khoảng Giang nói, khoảng My nói, khoảng im lặng giữa hai người.
+    giang: S.dominant(now - t0, now - (t0 + 1500)),
+    my: S.dominant(now - (t0 + 2750), now - (t0 + 3650)),
+    nobody: S.dominant(now - (t0 + 1900), now - (t0 + 2500)),
+  };
 }
 """
 
@@ -80,6 +90,9 @@ def test_nhan_ai_dang_noi_tren_trang_kieu_meet():
             return result
 
     result = asyncio.run(run())
+    # Có mặt gồm cả người không nói (Dinh Tran), không gồm ô của bot (Jolibee).
+    assert result["present"] == ["Trường Giang Nguyễn", "My Hoàng", "Dinh Tran"]
+    assert (result["giang"], result["my"], result["nobody"]) == ("Trường Giang Nguyễn", "My Hoàng", "")
     timeline = to_timeline(result["turns"], result["t0"])
     names = [t["name"] for t in timeline]
     assert names == ["Trường Giang Nguyễn", "My Hoàng"], timeline
@@ -104,3 +117,10 @@ def test_icon_ligature_names_are_dropped():
 def test_speaker_js_skips_icons_and_presentation_tiles():
     assert "isIcon(el)" in SPEAKER_JS
     assert "isPresentation(tile)" in SPEAKER_JS
+
+
+def test_clean_names_bo_bot_nhan_ban_icon_va_trung():
+    from app.speakers import clean_names
+
+    names = ["My Hoàng", "You", "MeetingMind Bot", "keep_outline", "  my   hoàng ", "Khách Lan", None, ""]
+    assert clean_names(names, ["MeetingMind Bot"]) == ["My Hoàng", "Khách Lan"]

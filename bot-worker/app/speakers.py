@@ -122,6 +122,35 @@ SPEAKER_JS = r"""
       for (const t of this.take()) secs[t.name || t.id] = Math.round(((secs[t.name || t.id] || 0) + (t.end - t.start) / 1000) * 10) / 10;
       return { tiles: names.size, skipped, secs };
     },
+    // Tên các ô đang hiện trong phòng (không gồm bot, ô trình bày).
+    present() {
+      refreshNames();
+      const out = [];
+      for (const tile of document.querySelectorAll('[data-participant-id]')) {
+        const id = tile.getAttribute('data-participant-id');
+        if (!id || selfIds.has(id) || isPresentation(tile)) continue;
+        const n = names.get(id) || nameOf(tile);
+        if (n) out.push(n);
+      }
+      return out;
+    },
+    // Ai nói nhiều nhất trong khoảng [fromAgo, toAgo] ms trước bây giờ; '' nếu không rõ.
+    dominant(fromAgo, toAgo) {
+      const now = performance.now();
+      const a = now - fromAgo, b = now - toAgo;
+      if (b <= a) return '';
+      const talk = new Map();
+      const add = (id, s, e) => {
+        if (selfIds.has(id)) return;
+        const d = Math.min(e, b) - Math.max(s, a);
+        if (d > 0) talk.set(id, (talk.get(id) || 0) + d);
+      };
+      for (const t of turns) add(t.id, t.start, t.end);
+      for (const [id, o] of open) add(id, o.start, o.last);
+      let best = '', most = 0;
+      for (const [id, d] of talk) if (d > most) { most = d; best = id; }
+      return most >= 0.3 * (b - a) ? (names.get(best) || '') : '';
+    },
     tilesHtml() {
       return [...document.querySelectorAll('[data-participant-id]')].slice(0, 3).map((t) => t.outerHTML.slice(0, 20000)).join('\n\n<!-- ---- -->\n\n');
     },
@@ -139,6 +168,21 @@ MERGE_GAP_MS = 300
 def _fold(text: str) -> str:
     text = unicodedata.normalize("NFD", (text or "").casefold()).replace("đ", "d")
     return " ".join("".join(ch for ch in text if unicodedata.category(ch) != "Mn").split())
+
+
+def clean_names(names: list, exclude: list[str] | None = None) -> list[str]:
+    """Tên đọc từ các ô Meet → bỏ bot, nhãn "You/Bạn", chữ icon, trùng; giữ thứ tự."""
+    skip = _SELF | {_fold(n) for n in (exclude or []) if n}
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in names or []:
+        name = " ".join(str(raw or "").split())
+        key = _fold(name)
+        if not name or key in skip or _ICON.match(name) or key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
+    return out
 
 
 def to_timeline(turns: list[dict], t0: float, exclude: list[str] | None = None) -> list[dict]:

@@ -44,6 +44,11 @@ FOLLOW_UP_S = 10
 MAX_SPOKEN = 600
 RATE_LIMIT = 4
 RATE_WINDOW_S = 60
+# Lời thoại gần nhất gửi kèm câu hỏi ("vừa giao việc gì", "vừa nói gì"): giữ
+# ngần ấy giây, tối đa ngần ấy câu. Đây là bản chép nhanh từng câu để bot hiểu
+# ngữ cảnh, bản chép lời chính thức vẫn làm trên cả bản ghi sau cuộc họp.
+HEARD_WINDOW_S = 600
+HEARD_MAX = 200
 
 
 def _fold(text: str) -> str:
@@ -191,12 +196,15 @@ class VoiceHooks:
     play: Callable[[bytes], Awaitable[None]]
     set_mic: Callable[[bool], Awaitable[None]]
     post_chat: Callable[[str], Awaitable[None]] | None = None
+    # Ai nói nhiều nhất trong khoảng (giây trước, giây trước) tính từ bây giờ, theo ô Meet.
+    speaker: Callable[[float, float], Awaitable[str | None]] | None = None
 
 
 class VoiceAssistant:
     def __init__(self, hooks: VoiceHooks) -> None:
         self.hooks = hooks
-        self.queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=4)
+        # (PCM của một câu, lúc câu kết thúc theo time.monotonic()).
+        self.queue: asyncio.Queue[tuple[bytes, float]] = asyncio.Queue(maxsize=4)
         self.awaiting_until = 0.0
         self.asked_at: list[float] = []
         self.speak_lock = asyncio.Lock()
@@ -206,6 +214,8 @@ class VoiceAssistant:
         self.quiet_until = 0.0
         self.tasks: list[asyncio.Task] = []
         self.proc: asyncio.subprocess.Process | None = None
+        self.started_at = time.monotonic()
+        self.heard: deque[dict] = deque(maxlen=HEARD_MAX)
 
     # ----------------------------------------------------------- âm thanh vào
 
@@ -239,17 +249,42 @@ class VoiceAssistant:
                 if self.queue.full():
                     # Không kịp chép lời: bỏ câu cũ nhất, giữ câu mới (thường là câu hỏi).
                     self.queue.get_nowait()
-                self.queue.put_nowait(utterance)
+                self.queue.put_nowait((utterance, time.monotonic()))
 
     async def _work(self) -> None:
         while True:
-            pcm = await self.queue.get()
+            pcm, ended = await self.queue.get()
             try:
                 text = await self.hooks.transcribe(pcm)
                 if text:
+                    await self.remember(text, ended, len(pcm) / (SAMPLE_RATE * 2))
                     await self.on_text(text)
             except Exception as err:  # noqa: BLE001 - một câu lỗi không được dừng việc nghe
                 log.warning("Xử lý câu nói lỗi: %s", str(err)[:200])
+
+    # ------------------------------------------------------- nhớ lời thoại
+
+    async def remember(self, text: str, ended: float, duration_s: float) -> None:
+        """Ghi một câu vào lời thoại gần nhất; câu gọi bot và câu hỏi bot thì bỏ."""
+        if detect_wake(text) is not None or time.monotonic() < self.awaiting_until:
+            return
+        started = ended - duration_s
+        speaker = None
+        if self.hooks.speaker:
+            now = time.monotonic()
+            try:
+                speaker = await self.hooks.speaker(now - started, now - ended)
+            except Exception as err:  # noqa: BLE001 - thiếu tên người nói vẫn giữ được câu
+                log.debug("Không đọc được ai đang nói: %s", str(err)[:120])
+        row = {"atSec": max(0, round(started - self.started_at)), "text": text.strip()}
+        if speaker:
+            row["speaker"] = speaker
+        self.heard.append({**row, "_t": ended})
+
+    def recent(self) -> list[dict]:
+        """Lời thoại trong HEARD_WINDOW_S giây gần nhất, cũ trước mới sau."""
+        since = time.monotonic() - HEARD_WINDOW_S
+        return [{k: v for k, v in r.items() if k != "_t"} for r in self.heard if r["_t"] >= since]
 
     # ------------------------------------------------------- hiểu và trả lời
 

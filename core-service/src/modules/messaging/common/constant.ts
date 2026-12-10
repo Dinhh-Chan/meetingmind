@@ -239,6 +239,10 @@ export interface BotChatAskedPayload {
     /** Tên người hỏi như Meet hiển thị, chỉ để ghi log. */
     sender?: string;
     replyTo: string;
+    /** Tên đang hiện trong các ô của phòng Meet lúc hỏi (không gồm bot). */
+    presentParticipants?: string[];
+    /** Vài phút lời thoại gần nhất bot chép được, cũ trước mới sau. */
+    recentTranscript?: { atSec?: number; speaker?: string; text: string }[];
 }
 
 export interface BotChatAnsweredPayload {

@@ -28,6 +28,8 @@ MIN_RECORDING_BYTES = int(os.environ.get("BOT_MIN_RECORDING_BYTES", "4096"))
 CHAT_ENABLED = os.environ.get("BOT_CHAT_ENABLED", "1") not in ("0", "false", "")
 # Chờ Core tra tài liệu và trả lời (gồm cả gọi AI).
 CHAT_ANSWER_TIMEOUT_S = float(os.environ.get("BOT_CHAT_ANSWER_TIMEOUT_S", "60"))
+# Ngữ cảnh phòng họp MeetBot gửi kèm câu hỏi (xem MeetBot._live_context).
+LIVE_CONTEXT_KEYS = ("presentParticipants", "recentTranscript")
 # Hỏi bằng giọng ("bot ơi …"), bot trả lời bằng giọng qua mic ảo; cần BOT_CHAT_ENABLED.
 VOICE_ENABLED = CHAT_ENABLED and os.environ.get("BOT_VOICE_ENABLED", "0") not in ("0", "false", "")
 
@@ -73,7 +75,14 @@ class Worker:
         )
 
     async def ask_core(
-        self, session_id: str, meeting_id: str, workspace_id: str, correlation: str, question: str, sender: str
+        self,
+        session_id: str,
+        meeting_id: str,
+        workspace_id: str,
+        correlation: str,
+        question: str,
+        sender: str,
+        context: dict | None = None,
     ) -> str | None:
         """Gửi câu hỏi chat cho Core, chờ câu trả lời; None nếu quá hạn."""
         if not self.reply_queue:
@@ -93,6 +102,8 @@ class Worker:
                     "question": question,
                     "sender": sender,
                     "replyTo": self.reply_queue,
+                    # Người đang có mặt, lời thoại gần nhất: để trả lời câu về chính phòng họp.
+                    **{k: v for k, v in (context or {}).items() if k in LIVE_CONTEXT_KEYS},
                 },
             )
             return await asyncio.wait_for(future, CHAT_ANSWER_TIMEOUT_S)
@@ -166,8 +177,10 @@ class Worker:
             ask = None
             if CHAT_ENABLED:
 
-                async def ask(question: str, sender: str) -> str | None:
-                    return await self.ask_core(session_id, meeting_id, workspace_id, correlation, question, sender)
+                async def ask(question: str, sender: str, context: dict | None = None) -> str | None:
+                    return await self.ask_core(
+                        session_id, meeting_id, workspace_id, correlation, question, sender, context
+                    )
 
             bot = MeetBot(
                 join_url, output, options_from_env(), on_status=status, stop_event=stop, ask=ask, voice_client=voice
