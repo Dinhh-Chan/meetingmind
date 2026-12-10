@@ -26,7 +26,12 @@ from typing import Any
 log = logging.getLogger("ai-worker")
 
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
-EMBEDDING_NAME = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+# Bản ERes2Net base huấn luyện trên ~200k người nói. Đo trên giọng thật ở 5880
+# (12/2026), so với bản base 3D-Speaker cũ cùng cỡ, cùng tốc độ: khúc 3 s trong
+# cuộc họp so với mẫu đăng ký có EER 17% thay vì 29%, điểm đúng người trung bình
+# 0,43 thay vì 0,32 (bản ghi bot từ Meet: 0,42 thay vì 0,23). Đổi model thì vân
+# giọng cũ không so được nữa: phải tính lại từ mẫu đã lưu (voice_profiles.sampleKeys).
+EMBEDDING_NAME = "3dspeaker_speech_eres2net_base_200k_sv_zh-cn_16k-common.onnx"
 # Tên thư mục release của sherpa-onnx viết sai chính tả sẵn ("recongition").
 EMBEDDING_URL = f"{RELEASES}/speaker-recongition-models/{EMBEDDING_NAME}"
 

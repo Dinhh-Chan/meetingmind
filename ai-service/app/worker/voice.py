@@ -39,6 +39,8 @@ def match_threshold() -> float:
     Đo trên bản ghi thật ở 5880 (micro laptop, 2–10 s lời mỗi người): đúng người
     0,40–0,73 so với mẫu đã đăng ký; người khác chắc chắn (buổi học qua Meet, các
     giọng khác trong bản ghi QA) cao nhất 0,32. Ngưỡng cũ 0,5 bỏ sót người nói ít.
+    Số đo trên là của model cũ; với model 200k (diarizer.EMBEDDING_NAME) điểm cả
+    người đúng lẫn người lạ cùng nhích lên, cần đo lại khi có thêm bản ghi gắn tên.
     """
     return float(os.environ.get("AI_VOICE_MATCH_THRESHOLD", "0.4"))
 
