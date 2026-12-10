@@ -83,6 +83,8 @@ async def handle_transcription(
                 "language": result.language,
                 "languages": result.languages,
                 "speakerMatches": result.speaker_matches,
+                "speakerVoices": result.speaker_voices,
+                "voiceModel": result.voice_model,
             },
         )
         routing_key = c.TRANSCRIPTION_COMPLETED

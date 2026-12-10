@@ -41,4 +41,10 @@ export class TranscriptVersionModel extends Model implements TranscriptVersion {
 
     @Column({ type: DataType.BOOLEAN, allowNull: false })
     isCurrent: boolean;
+
+    @Column({ type: DataType.JSONB, allowNull: true })
+    speakerVoices?: Record<string, number[]>;
+
+    @Column({ type: DataType.STRING, allowNull: true })
+    voiceModel?: string;
 }

@@ -1,7 +1,7 @@
 import { EntityDefinition } from "@common/constant/class/entity-definition";
 import { BaseEntity } from "@common/interface/base-entity.interface";
 import { IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString } from "class-validator";
-import { VoiceProfileStatus, VoiceQuality } from "../common/constant";
+import { LearnedVoice, VoiceProfileStatus, VoiceQuality } from "../common/constant";
 
 /**
  * Vân giọng đã đăng ký của một người, để nhận ra họ trong bản ghi cuộc họp.
@@ -103,6 +103,15 @@ export class VoiceProfile implements BaseEntity {
     @IsDateString()
     @EntityDefinition.field({ label: "Thời điểm xác nhận" })
     reviewedAt?: Date;
+
+    /**
+     * Vân giọng học thêm từ các cuộc họp đã xác nhận người nói (tối đa vài bản
+     * gần nhất)
+     */
+    @IsOptional()
+    @IsArray()
+    @EntityDefinition.field({ label: "Vân giọng học từ cuộc họp" })
+    learnedVoices?: LearnedVoice[];
 
     @IsOptional()
     @IsDateString()

@@ -278,6 +278,48 @@ export class MeetingProcessingService {
         );
     }
 
+    /**
+     * Người dùng vừa gắn "Người nói N" của một bản ghi cho `userId` (null: bỏ
+     * gắn / khách): học thêm giọng của nhãn vào hồ sơ người đó, hoặc gỡ bản đã
+     * học từ nhãn này. Phần thêm: lỗi không được làm hỏng việc gắn tên.
+     */
+    async learnSpeakerVoice(
+        version: {
+            _id: string;
+            meetingId: string;
+            recordingKey?: string;
+            speakerVoices?: Record<string, number[]> | null;
+            voiceModel?: string | null;
+        },
+        speakerLabel: string,
+        userId: string | null,
+        segments: { startMs: number; endMs: number }[],
+    ) {
+        try {
+            const seconds =
+                segments.reduce(
+                    (sum, s) => sum + Math.max(0, s.endMs - s.startMs),
+                    0,
+                ) / 1000;
+            const file = version.recordingKey?.split("/").pop() ?? "";
+            return await this.voiceProfileService.learnFromMeeting({
+                userId,
+                meetingId: version.meetingId,
+                transcriptVersionId: version._id,
+                speakerLabel,
+                embedding: version.speakerVoices?.[speakerLabel] ?? null,
+                model: version.voiceModel ?? null,
+                seconds,
+                source: file.startsWith("bot-") ? "meet" : "recording",
+            });
+        } catch (err) {
+            this.logger.warn(
+                `Học giọng ${speakerLabel} lỗi: ${err?.message ?? err}`,
+            );
+            return { learned: false };
+        }
+    }
+
     /** Bước 7: nhận transcript từ AI, ghi thành phiên bản chính thức. */
     async onTranscriptionCompleted(payload: TranscriptionCompletedPayload) {
         const meeting = await this.meetingService.getOne(null, {
@@ -350,6 +392,8 @@ export class MeetingProcessingService {
             recordedById,
             recordingKey,
             isCurrent: true,
+            speakerVoices: payload.speakerVoices ?? null,
+            voiceModel: payload.voiceModel ?? null,
         });
 
         const timeline = job?.payload?.speakerTimeline as

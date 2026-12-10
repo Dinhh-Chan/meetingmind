@@ -344,11 +344,15 @@ class WhisperTranscriber:
 
         turns, centroids = self._turns(original, heard) if self.diarize and heard else ([], {})
         speaker_matches: dict = {}
+        speaker_voices: dict[str, list[float]] = {}
+        voice_model = None
         if turns:
             label_of: dict[int, str] = {}
             segments = build_segments(words, turns, confidences, labels_out=label_of)
             if voice_profiles and centroids:
                 speaker_matches = self._match_voices(centroids, label_of, voice_profiles)
+            if centroids:
+                speaker_voices, voice_model = self._speaker_voices(centroids, label_of)
         else:
             segments = build_segments(words, [], confidences)
             for seg in segments:
@@ -363,6 +367,8 @@ class WhisperTranscriber:
             language=dominant,
             languages=breakdown,
             speaker_matches=speaker_matches,
+            speaker_voices=speaker_voices,
+            voice_model=voice_model,
         )
 
     def _turns(self, audio, words: list[Word]):
@@ -380,6 +386,22 @@ class WhisperTranscriber:
         except Exception:  # noqa: BLE001 - tách người nói là phần thêm, không được làm hỏng phiên âm
             log.exception("Tách người nói lỗi, giữ một nhãn chung")
             return [], {}
+
+    @staticmethod
+    def _speaker_voices(centroids: dict, label_of: dict[int, str]) -> tuple[dict[str, list[float]], str | None]:
+        """Tâm giọng từng nhãn (làm tròn cho gọn JSON) kèm tên model; lỗi thì bỏ qua."""
+        try:
+            from app.worker import voice
+
+            voices = {
+                label_of[k]: [round(float(x), 5) for x in voice.normalize(c)]
+                for k, c in centroids.items()
+                if k in label_of
+            }
+            return voices, voice.MODEL
+        except Exception:  # noqa: BLE001
+            log.exception("Không lấy được tâm giọng từng nhãn")
+            return {}, None
 
     def _match_voices(self, centroids: dict, label_of: dict[int, str], profiles: list[dict]) -> dict:
         """Ghép "Người nói N" với người tham dự đã đăng ký giọng; lỗi thì bỏ qua, không hỏng phiên âm."""

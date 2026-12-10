@@ -123,6 +123,10 @@ export interface TranscriptionCompletedPayload {
     languages?: Record<string, number>;
     /** Nhãn người nói khớp vân giọng người tham dự đã đăng ký: { "Người nói 1": { userId, score } }. */
     speakerMatches?: Record<string, { userId: string; score: number }>;
+    /** Tâm giọng (đã chuẩn hoá) từng nhãn, để học giọng khi người dùng xác nhận nhãn. */
+    speakerVoices?: Record<string, number[]>;
+    /** Model tính tâm giọng (cùng chuỗi với voice_profiles.model). */
+    voiceModel?: string;
 }
 
 /** Một đoạn transcript gửi cho AI phân tích. */

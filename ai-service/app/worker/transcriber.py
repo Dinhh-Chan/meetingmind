@@ -20,6 +20,11 @@ class TranscriptResult:
     languages: dict[str, float] = field(default_factory=dict)
     # Nhãn người nói → người đã đăng ký giọng: {"Người nói 1": {"userId", "score"}}.
     speaker_matches: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Tâm giọng (vector đã chuẩn hoá) của từng nhãn và model tính ra nó: Core giữ
+    # lại để khi người dùng xác nhận "Người nói N là X" thì học thêm giọng của X
+    # đúng như thu trong cuộc họp (kênh Meet, micro phòng họp…).
+    speaker_voices: dict[str, list[float]] = field(default_factory=dict)
+    voice_model: str | None = None
 
 
 class Transcriber(Protocol):

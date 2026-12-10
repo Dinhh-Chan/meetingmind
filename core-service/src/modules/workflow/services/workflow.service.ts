@@ -1705,6 +1705,14 @@ export class WorkflowService {
                 needsReviewReason: "speaker_changed",
             });
         }
+        // Xác nhận là thành viên có hồ sơ giọng: học thêm giọng đúng như thu
+        // trong cuộc họp này; đổi / bỏ gắn tên thì gỡ bản đã học từ nhãn này.
+        const voice = await this.meetingProcessingService.learnSpeakerVoice(
+            version,
+            speakerLabel,
+            targetUserId,
+            segments,
+        );
         // Tên người nói đổi: lập lại chỉ mục để câu "ai nói gì" dùng tên mới.
         await this.meetingProcessingService.indexTranscript(meeting, version._id);
         await this.activityLogService.record({
@@ -1715,7 +1723,7 @@ export class WorkflowService {
             meetingId,
             projectId: meeting.projectId,
         });
-        return { updatedSegments: segments.length };
+        return { updatedSegments: segments.length, voiceLearned: voice.learned };
     }
 
     /**

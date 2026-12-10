@@ -1,6 +1,6 @@
 import { EntityDefinition } from "@common/constant/class/entity-definition";
 import { BaseEntity } from "@common/interface/base-entity.interface";
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString } from "class-validator";
+import { IsBoolean, IsEnum, IsInt, IsObject, IsOptional, IsString } from "class-validator";
 import { TranscriptVersionSource } from "../common/constant";
 
 export class TranscriptVersion implements BaseEntity {
@@ -79,4 +79,21 @@ export class TranscriptVersion implements BaseEntity {
     @IsBoolean()
     @EntityDefinition.field({ label: "Là phiên bản đang dùng", required: true })
     isCurrent: boolean;
+
+    /**
+     * Tâm giọng từng nhãn "Người nói N" do ai-worker tính: xác nhận nhãn là ai
+     * thì học thêm giọng người đó (voice_profiles.learnedVoices)
+     */
+    @IsOptional()
+    @IsObject()
+    @EntityDefinition.field({ label: "Tâm giọng từng người nói" })
+    speakerVoices?: Record<string, number[]>;
+
+    /**
+     * Model tính tâm giọng
+     */
+    @IsString()
+    @IsOptional()
+    @EntityDefinition.field({ label: "Model vân giọng" })
+    voiceModel?: string;
 }

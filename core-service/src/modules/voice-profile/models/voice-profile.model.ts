@@ -1,6 +1,6 @@
 import { StrObjectId } from "@common/constant";
 import { Column, DataType, Model, Table } from "sequelize-typescript";
-import { VoiceProfileStatus, VoiceQuality } from "../common/constant";
+import { LearnedVoice, VoiceProfileStatus, VoiceQuality } from "../common/constant";
 import { VoiceProfile } from "../entities/voice-profile.entity";
 
 @Table({
@@ -47,4 +47,7 @@ export class VoiceProfileModel extends Model implements VoiceProfile {
 
     @Column({ type: DataType.DATE, allowNull: true })
     reviewedAt?: Date;
+
+    @Column({ type: DataType.JSONB, allowNull: true })
+    learnedVoices?: LearnedVoice[];
 }
