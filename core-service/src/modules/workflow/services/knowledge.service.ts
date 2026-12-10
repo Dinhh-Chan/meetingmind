@@ -70,6 +70,27 @@ const KNOWLEDGE_READ_PERMISSIONS = [
  */
 const DOCUMENT_EDIT_PERMISSION = Permission.MINUTES_UPDATE_DRAFT;
 
+/**
+ * Kiểu nội dung trả về khi xem trước tài liệu: theo đuôi tệp trong danh sách
+ * nhận lúc tải lên, không tin mimetype trình duyệt gửi kèm. Đuôi lạ thì trả
+ * dạng nhị phân (trình duyệt chỉ tải về, không hiển thị).
+ */
+const PREVIEW_TYPES: Record<string, string> = {
+    pdf: "application/pdf",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    txt: "text/plain; charset=utf-8",
+    md: "text/markdown; charset=utf-8",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+export function previewType(fileName: string) {
+    const ext = fileName.toLowerCase().split(".").pop() ?? "";
+    return PREVIEW_TYPES[ext] ?? "application/octet-stream";
+}
+
 /** Cùng câu với giao diện bản demo (lib/data/knowledge.ts). */
 const INSUFFICIENT_ANSWER =
     "Chưa đủ thông tin trong các cuộc họp bạn có quyền xem.";
@@ -701,6 +722,32 @@ export class KnowledgeService {
                     new Date(b.createdAt ?? 0).getTime() -
                     new Date(a.createdAt ?? 0).getTime(),
             );
+    }
+
+    /** Nội dung tài liệu để xem trước: xem được cuộc họp thì xem được tài liệu của nó. */
+    async documentContent(userId: string, fileId: string) {
+        const file = await this.mediaFileService.getOne(null, {
+            _id: fileId,
+            kind: MediaFileKind.DOCUMENT,
+            status: MediaFileStatus.READY,
+        });
+        if (!file?.meetingId)
+            throw ApiError.NotFound("error-document-not-found");
+        await this.meetingFor(userId, file.meetingId, Permission.MEETING_VIEW);
+        const { fileName } = toDocument(file);
+        const stat = await this.minioService.statObject(
+            file.objectKey,
+            file.bucket,
+        );
+        return {
+            stream: await this.minioService.getObject(
+                file.objectKey,
+                file.bucket,
+            ),
+            size: stat.size,
+            mimetype: previewType(fileName),
+            fileName,
+        };
     }
 
     /** Xoá mềm bản ghi, gỡ object trên MinIO và xin AI bỏ các đoạn của tài liệu. */

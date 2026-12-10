@@ -10,9 +10,11 @@ import {
     Patch,
     Post,
     Query,
+    Res,
     UploadedFile,
     UseInterceptors,
 } from "@nestjs/common";
+import { Response } from "express";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiBody, ApiConsumes, ApiTags } from "@nestjs/swagger";
 import { IsOptional, IsString, MaxLength } from "class-validator";
@@ -154,6 +156,31 @@ export class KnowledgeController {
         @UploadedFile() file: Express.Multer.File,
     ) {
         return this.knowledgeService.uploadDocument(user._id, id, file);
+    }
+
+    /**
+     * Xem trước tài liệu (pdf, ảnh, txt, md, docx). Trình duyệt lấy qua fetch có
+     * token rồi hiện từ blob; header chặn đoán kiểu và chạy script nếu tệp bị
+     * mở thẳng.
+     */
+    @Get("documents/:fileId/content")
+    async documentContent(
+        @ReqUser() user: User,
+        @Param("fileId") fileId: string,
+        @Res() res: Response,
+    ) {
+        const { stream, size, mimetype, fileName } =
+            await this.knowledgeService.documentContent(user._id, fileId);
+        res.setHeader("Content-Type", mimetype);
+        res.setHeader("Content-Length", String(size));
+        res.setHeader(
+            "Content-Disposition",
+            `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+        );
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Content-Security-Policy", "sandbox");
+        res.setHeader("Cache-Control", "private, no-store");
+        stream.pipe(res);
     }
 
     @Delete("documents/:fileId")
