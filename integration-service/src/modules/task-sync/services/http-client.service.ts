@@ -19,11 +19,32 @@ export interface HttpResponse<T = any> {
 }
 
 /**
- * Bọc `fetch` có sẵn của Node, thêm timeout. Tách thành injectable để test
- * thay được, không gọi mạng thật.
+ * Lỗi mạng tạm thời (DNS chập chờn, kết nối bị ngắt) đáng thử lại: yêu cầu chưa
+ * tới được nhà cung cấp nên gửi lại không tạo bản trùng.
+ */
+const RETRYABLE_CODES = new Set([
+    "EAI_AGAIN",
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENETUNREACH",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_SOCKET",
+]);
+
+/** Chờ trước lần thử thứ 2, thứ 3. */
+export const RETRY_DELAYS_MS = [500, 1500];
+
+/**
+ * Bọc `fetch` có sẵn của Node, thêm timeout và thử lại khi lỗi mạng tạm thời.
+ * Tách thành injectable để test thay được, không gọi mạng thật.
  */
 @Injectable()
 export class HttpClient {
+    protected sleep(ms: number): Promise<void> {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
     async request<T = any>(
         url: string,
         options: HttpRequestOptions = {},
@@ -36,31 +57,46 @@ export class HttpClient {
         }
         const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
         const hasBody = options.body !== undefined;
-        try {
-            const res = await fetch(target, {
-                method: options.method ?? "GET",
-                headers: hasBody
-                    ? { "Content-Type": "application/json" }
-                    : undefined,
-                body: hasBody ? JSON.stringify(options.body) : undefined,
-                signal: AbortSignal.timeout(timeoutMs),
-            });
-            const text = await res.text();
-            let data: any = text;
+        const method = options.method ?? "GET";
+        for (let attempt = 0; ; attempt++) {
             try {
-                data = text ? JSON.parse(text) : null;
-            } catch {
-                // Không phải JSON: giữ nguyên chuỗi.
-            }
-            return { status: res.status, ok: res.ok, data };
-        } catch (err) {
-            // Lỗi mạng/timeout là lỗi phía nhà cung cấp. Chỉ nêu host: đường
-            // dẫn (Telegram) và query (Trello) chứa token.
-            const reason =
-                err?.name === "TimeoutError"
+                const res = await fetch(target, {
+                    method,
+                    headers: hasBody
+                        ? { "Content-Type": "application/json" }
+                        : undefined,
+                    body: hasBody ? JSON.stringify(options.body) : undefined,
+                    signal: AbortSignal.timeout(timeoutMs),
+                });
+                const text = await res.text();
+                let data: any = text;
+                try {
+                    data = text ? JSON.parse(text) : null;
+                } catch {
+                    // Không phải JSON: giữ nguyên chuỗi.
+                }
+                return { status: res.status, ok: res.ok, data };
+            } catch (err) {
+                const timedOut = err?.name === "TimeoutError";
+                const code = err?.cause?.code;
+                // Quá giờ chờ phản hồi thì yêu cầu ghi có thể đã tới nơi: chỉ
+                // thử lại với GET, tránh gửi trùng tin Telegram / thẻ Trello.
+                const retryable =
+                    (code && RETRYABLE_CODES.has(code)) ||
+                    (timedOut && method === "GET");
+                if (retryable && attempt < RETRY_DELAYS_MS.length) {
+                    await this.sleep(RETRY_DELAYS_MS[attempt]);
+                    continue;
+                }
+                // Lỗi mạng/timeout là lỗi phía nhà cung cấp. Chỉ nêu host: đường
+                // dẫn (Telegram) và query (Trello) chứa token.
+                const reason = timedOut
                     ? `quá ${timeoutMs}ms không phản hồi`
-                    : err?.cause?.code || err?.name || "lỗi mạng";
-            throw new ProviderError(`Không gọi được ${target.host}: ${reason}`);
+                    : code || err?.name || "lỗi mạng";
+                throw new ProviderError(
+                    `Không gọi được ${target.host}: ${reason}`,
+                );
+            }
         }
     }
 }
