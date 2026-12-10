@@ -33,9 +33,10 @@ const escapeHtml = (s: string) =>
     s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /**
- * Mời qua email người chưa có tài khoản. Lời mời là token ký (không cần bảng
- * riêng): người nhận mở link, đăng ký hoặc đăng nhập Google bằng đúng email
- * được mời thì vào workspace với vai trò đã chọn.
+ * Lời mời vào workspace qua email. Lời mời là token ký: người nhận mở link,
+ * đăng ký hoặc đăng nhập bằng đúng email được mời thì vào workspace với vai trò
+ * đã chọn. Người đã có tài khoản còn có membership `invited` để chấp nhận /
+ * từ chối ngay trong ứng dụng.
  */
 @Injectable()
 export class InvitationService {
@@ -72,13 +73,20 @@ export class InvitationService {
         };
     }
 
+    /**
+     * Gửi mail mời. `hasAccount`: người nhận đã có tài khoản, lời mời đã nằm
+     * trong ứng dụng (chuông thông báo) nên mail chỉ là kênh phụ: thiếu cấu hình
+     * hay gửi lỗi thì bỏ qua, không chặn việc mời.
+     */
     async sendInvite(
         inviterId: string,
         workspaceId: string,
         email: string,
         role: WorkspaceMemberRole,
+        hasAccount = false,
     ) {
         if (!this.mailService.enabled) {
+            if (hasAccount) return { invited: true, email, mailed: false };
             throw ApiError.BadRequest("error-mail-not-configured");
         }
         const payload: InvitePayload = { typ: "workspace-invite", ws: workspaceId, email, role, by: inviterId };
@@ -92,7 +100,9 @@ export class InvitationService {
         const text = [
             `${inviterName} mời bạn tham gia workspace "${workspaceName}" trên MeetingMind với vai trò ${roleLabel[role] ?? role}.`,
             "",
-            `Mở link sau để tạo tài khoản hoặc đăng nhập bằng Google (dùng đúng email ${email}):`,
+            hasAccount
+                ? "Đăng nhập MeetingMind rồi chấp nhận hoặc từ chối lời mời ở chuông thông báo, hoặc mở link sau:"
+                : `Mở link sau để tạo tài khoản hoặc đăng nhập bằng Google (dùng đúng email ${email}):`,
             link,
             "",
             `Link có hiệu lực ${INVITE_DAYS} ngày.`,
@@ -101,7 +111,11 @@ export class InvitationService {
 <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1f2433">
   <h2 style="color:#3B6FE5;margin-bottom:8px">MeetingMind</h2>
   <p><b>${escapeHtml(inviterName)}</b> mời bạn tham gia workspace <b>${escapeHtml(workspaceName)}</b> với vai trò ${escapeHtml(roleLabel[role] ?? role)}.</p>
-  <p>Tạo tài khoản hoặc đăng nhập bằng Google, dùng đúng email <b>${escapeHtml(email)}</b>.</p>
+  <p>${
+      hasAccount
+          ? "Đăng nhập MeetingMind rồi chấp nhận hoặc từ chối lời mời ở chuông thông báo, hoặc bấm nút dưới đây."
+          : `Tạo tài khoản hoặc đăng nhập bằng Google, dùng đúng email <b>${escapeHtml(email)}</b>.`
+  }</p>
   <p style="margin:24px 0"><a href="${link}" style="background:#3B6FE5;color:#fff;padding:11px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Nhận lời mời</a></p>
   <p style="font-size:13px;color:#6b7280">Link có hiệu lực ${INVITE_DAYS} ngày. Nếu không phải bạn, hãy bỏ qua email này.</p>
 </div>`;
@@ -111,25 +125,10 @@ export class InvitationService {
             // Lỗi SMTP (sai mật khẩu ứng dụng, Gmail chặn…) chỉ ghi log; người dùng
             // nhận thông báo gọn thay vì lỗi 500 kèm chi tiết máy chủ mail.
             this.logger.warn(`Không gửi được mail mời tới ${email}: ${(err as Error).message}`);
+            if (hasAccount) return { invited: true, email, mailed: false };
             throw ApiError.BadRequest("error-mail-send-failed");
         }
-        return { invited: true, email };
-    }
-
-    /** Báo người đã có tài khoản là vừa được thêm vào workspace. Gửi lỗi không chặn việc thêm. */
-    async notifyAdded(inviterId: string, workspaceId: string, email: string | undefined) {
-        if (!this.mailService.enabled || !email) return;
-        try {
-            const { inviterName, workspaceName, appUrl } = await this.mailContext(inviterId, workspaceId);
-            await this.mailService.send({
-                to: email,
-                subject: `Bạn đã được thêm vào ${workspaceName} trên MeetingMind`,
-                text: `${inviterName} đã thêm bạn vào workspace "${workspaceName}". Đăng nhập: ${appUrl}/login`,
-                html: `<p><b>${escapeHtml(inviterName)}</b> đã thêm bạn vào workspace <b>${escapeHtml(workspaceName)}</b> trên MeetingMind.</p><p><a href="${appUrl}/login">Đăng nhập</a></p>`,
-            });
-        } catch (err) {
-            this.logger.warn(`Không gửi được mail báo thêm thành viên tới ${email}: ${(err as Error).message}`);
-        }
+        return { invited: true, email, mailed: true };
     }
 
     verify(token: string): InvitePayload {
@@ -168,7 +167,10 @@ export class InvitationService {
                 status: WorkspaceMemberStatus.ACTIVE,
                 joinedAt: new Date(),
             });
-        } else if (existing.status !== WorkspaceMemberStatus.ACTIVE) {
+        } else if (existing.status === WorkspaceMemberStatus.DISABLED) {
+            // Bị vô hiệu hoá thì link mời cũ không mở lại được: admin phải mở lại.
+            throw ApiError.Forbidden("error-member-disabled");
+        } else if (existing.status === WorkspaceMemberStatus.INVITED) {
             await this.workspaceMemberService.updateById(null, existing._id, {
                 status: WorkspaceMemberStatus.ACTIVE,
                 joinedAt: new Date(),

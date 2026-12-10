@@ -688,6 +688,32 @@ export class WorkflowController {
         return this.workflowService.inviteMember(user._id, dto.workspaceId, dto.identifier, dto.role);
     }
 
+    /** Lời mời vào workspace đang chờ mình chấp nhận / từ chối. */
+    @Get("invitations")
+    listMyInvitations(@ReqUser() user: User) {
+        return this.workflowService.listMyInvitations(user._id);
+    }
+
+    @Post("invitations/:workspaceId/accept")
+    acceptInvitation(@ReqUser() user: User, @Param("workspaceId") workspaceId: string) {
+        return this.workflowService.respondInvitation(user._id, workspaceId, true);
+    }
+
+    @Post("invitations/:workspaceId/decline")
+    declineInvitation(@ReqUser() user: User, @Param("workspaceId") workspaceId: string) {
+        return this.workflowService.respondInvitation(user._id, workspaceId, false);
+    }
+
+    /** Owner/Admin huỷ lời mời đang chờ. */
+    @Delete("members/:userId/invite")
+    cancelInvitation(
+        @ReqUser() user: User,
+        @Param("userId") targetUserId: string,
+        @Query("workspaceId") workspaceId: string,
+    ) {
+        return this.workflowService.cancelInvitation(user._id, workspaceId, targetUserId);
+    }
+
     /** Sửa chữ một đoạn transcript. */
     @Put("meetings/:id/segments/:segmentId")
     editSegment(
@@ -702,6 +728,12 @@ export class WorkflowController {
     @Put("workspaces/:id")
     updateWorkspace(@ReqUser() user: User, @Param("id") id: string, @Body() dto: WorkspacePatchDto) {
         return this.workflowService.updateWorkspace(user._id, id, dto);
+    }
+
+    /** Owner xoá workspace; gửi lại đúng tên workspace để xác nhận. */
+    @Delete("workspaces/:id")
+    deleteWorkspace(@ReqUser() user: User, @Param("id") id: string, @Body("confirmName") confirmName: string) {
+        return this.workflowService.deleteWorkspace(user._id, id, confirmName);
     }
 
     @Post("workspaces/:id/leave")

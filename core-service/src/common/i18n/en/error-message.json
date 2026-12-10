@@ -80,5 +80,11 @@
     "error-segment-text-empty": "Transcript segment text is empty",
     "error-workspace-name-empty": "Workspace name is empty",
     "error-owner-cannot-leave": "The owner must transfer ownership before leaving",
-    "error-project-name-empty": "Project name is empty"
+    "error-project-name-empty": "Project name is empty",
+    "error-last-workspace": "You need at least one workspace: create or join another one first",
+    "error-already-member": "This person is already a member of the workspace",
+    "error-member-disabled": "This member is disabled; re-enable them in the member list",
+    "error-invitation-not-found": "The invitation is no longer valid",
+    "error-workspace-not-found": "Workspace not found",
+    "error-workspace-name-mismatch": "The workspace name does not match"
 }

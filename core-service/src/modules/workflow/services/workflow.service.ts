@@ -218,6 +218,7 @@ export class WorkflowService {
         const member = await this.workspaceMemberService.getOne(null, { workspaceId, userId });
         if (!member) throw ApiError.NotFound("error-user-not-in-workspace");
         if (member.role === WorkspaceMemberRole.OWNER) throw ApiError.BadRequest("error-owner-cannot-leave");
+        if (member.status === WorkspaceMemberStatus.ACTIVE) await this.assertHasOtherWorkspace(userId, workspaceId);
         const projects = await this.projectService.getMany(null, { workspaceId });
         for (const p of projects) {
             const pm = await this.projectMemberService.getOne(null, { projectId: p._id, userId });
@@ -231,6 +232,44 @@ export class WorkflowService {
             target: `${await this.nameOf(userId)} rời workspace`,
         });
         return { left: true };
+    }
+
+    /** Còn ít nhất một workspace khác đang hoạt động, để đăng nhập vẫn có chỗ vào. */
+    private async assertHasOtherWorkspace(userId: string, workspaceId: string) {
+        const others = await this.workspaceMemberService.getMany(null, {
+            userId,
+            status: WorkspaceMemberStatus.ACTIVE,
+            workspaceId: { $ne: workspaceId },
+        });
+        const alive = others.length
+            ? await this.workspaceService.getMany(null, {
+                  _id: { $in: others.map((m) => m.workspaceId) },
+                  deletedAt: null,
+              })
+            : [];
+        if (!alive.length) throw ApiError.BadRequest("error-last-workspace");
+    }
+
+    /**
+     * Owner xoá workspace (xoá mềm): workspace biến mất với mọi thành viên, dữ
+     * liệu vẫn nằm trong cơ sở dữ liệu để khôi phục khi cần. Phải gõ lại đúng tên.
+     */
+    async deleteWorkspace(userId: string, workspaceId: string, confirmName: string) {
+        const workspace = await this.workspaceService.getOne(null, { _id: workspaceId, deletedAt: null });
+        if (!workspace) throw ApiError.NotFound("error-workspace-not-found");
+        await this.permissionService.assert(userId, workspaceId, Permission.WORKSPACE_DELETE);
+        if ((confirmName ?? "").trim() !== workspace.name.trim()) {
+            throw ApiError.BadRequest("error-workspace-name-mismatch");
+        }
+        await this.assertHasOtherWorkspace(userId, workspaceId);
+        await this.activityLogService.record({
+            workspaceId,
+            actorId: userId,
+            type: ActivityType.PERMISSION_GRANTED,
+            target: `${await this.nameOf(userId)} xoá workspace ${workspace.name}`,
+        });
+        await this.workspaceService.updateById(null, workspaceId, { deletedAt: new Date() } as never);
+        return { deleted: true };
     }
 
     /** Sửa tên, mô tả, lưu trữ / khôi phục dự án. */
@@ -1893,22 +1932,113 @@ export class WorkflowService {
             workspaceId,
             userId: byName._id,
         });
-        if (existing) return existing;
-        const member = await this.workspaceMemberService.create(null, {
-            workspaceId,
-            userId: byName._id,
-            role,
-            status: WorkspaceMemberStatus.ACTIVE,
-            joinedAt: new Date(),
-        });
-        await this.invitationService.notifyAdded(userId, workspaceId, byName.email);
+        if (existing?.status === WorkspaceMemberStatus.ACTIVE) throw ApiError.BadRequest("error-already-member");
+        if (existing?.status === WorkspaceMemberStatus.DISABLED) throw ApiError.BadRequest("error-member-disabled");
+        // Người đã có tài khoản không bị thêm thẳng: tạo lời mời `invited`, họ
+        // chấp nhận (trong ứng dụng hoặc qua link mail) thì mới thành thành viên.
+        // Mời lại người đang chờ thì cập nhật vai trò và gửi lại mail.
+        const member = existing
+            ? await this.workspaceMemberService.updateById(null, existing._id, {
+                  role,
+                  invitedById: userId,
+                  invitedAt: new Date(),
+              })
+            : await this.workspaceMemberService.create(null, {
+                  workspaceId,
+                  userId: byName._id,
+                  role,
+                  status: WorkspaceMemberStatus.INVITED,
+                  invitedById: userId,
+                  invitedAt: new Date(),
+              });
+        const mail = byName.email
+            ? await this.invitationService.sendInvite(userId, workspaceId, byName.email.trim().toLowerCase(), role, true)
+            : { mailed: false };
         await this.activityLogService.record({
             workspaceId,
             actorId: userId,
             type: ActivityType.PERMISSION_GRANTED,
-            target: `${byName.fullname || byName.username} → ${ROLE_LABEL[role] ?? role} · Workspace`,
+            target: `Mời ${byName.fullname || byName.username} → ${ROLE_LABEL[role] ?? role} · Workspace`,
         });
-        return member;
+        return { ...member, invited: true, pending: true, email: byName.email, mailed: mail.mailed };
+    }
+
+    /** Lời mời vào workspace đang chờ mình trả lời (mọi workspace). */
+    async listMyInvitations(userId: string) {
+        const pending = await this.workspaceMemberService.getMany(null, {
+            userId,
+            status: WorkspaceMemberStatus.INVITED,
+        });
+        if (!pending.length) return [];
+        const workspaces = await this.workspaceService.getMany(null, {
+            _id: { $in: pending.map((m) => m.workspaceId) },
+            deletedAt: null,
+        });
+        const wsOf = new Map(workspaces.map((w) => [w._id, w]));
+        const inviterIds = [...new Set(pending.map((m) => m.invitedById).filter((id): id is string => !!id))];
+        const names = new Map<string, string>();
+        for (const id of inviterIds) names.set(id, await this.nameOf(id));
+        return pending
+            .filter((m) => wsOf.has(m.workspaceId))
+            .map((m) => ({
+                workspaceId: m.workspaceId,
+                workspaceName: wsOf.get(m.workspaceId)?.name ?? "",
+                role: m.role,
+                inviterName: m.invitedById ? names.get(m.invitedById) : undefined,
+                invitedAt: m.invitedAt ?? (m as { createdAt?: Date }).createdAt,
+            }));
+    }
+
+    /** Chấp nhận hoặc từ chối lời mời vào workspace. */
+    async respondInvitation(userId: string, workspaceId: string, accept: boolean) {
+        const member = await this.workspaceMemberService.getOne(null, {
+            workspaceId,
+            userId,
+            status: WorkspaceMemberStatus.INVITED,
+        });
+        const workspace = member ? await this.workspaceService.getOne(null, { _id: workspaceId, deletedAt: null }) : null;
+        if (!member || !workspace) throw ApiError.NotFound("error-invitation-not-found");
+        const name = await this.nameOf(userId);
+        if (!accept) {
+            await this.workspaceMemberService.deleteById(null, member._id);
+            await this.activityLogService.record({
+                workspaceId,
+                actorId: userId,
+                type: ActivityType.PERMISSION_GRANTED,
+                target: `${name} từ chối lời mời vào workspace`,
+            });
+            return { declined: true };
+        }
+        await this.workspaceMemberService.updateById(null, member._id, {
+            status: WorkspaceMemberStatus.ACTIVE,
+            joinedAt: new Date(),
+        });
+        await this.activityLogService.record({
+            workspaceId,
+            actorId: userId,
+            type: ActivityType.PERMISSION_GRANTED,
+            target: `${name} tham gia workspace (${ROLE_LABEL[member.role] ?? member.role})`,
+        });
+        return { workspaceId, workspaceName: workspace.name, role: member.role };
+    }
+
+    /** Owner/Admin huỷ lời mời còn đang chờ. */
+    async cancelInvitation(userId: string, workspaceId: string, targetUserId: string) {
+        await this.permissionService.assert(userId, workspaceId, Permission.WORKSPACE_MEMBER_INVITE);
+        const member = await this.workspaceMemberService.getOne(null, {
+            workspaceId,
+            userId: targetUserId,
+            status: WorkspaceMemberStatus.INVITED,
+        });
+        if (!member) throw ApiError.NotFound("error-invitation-not-found");
+        await this.workspaceMemberService.deleteById(null, member._id);
+        await this.activityLogService.record({
+            workspaceId,
+            actorId: userId,
+            type: ActivityType.PERMISSION_GRANTED,
+            target: `Huỷ lời mời ${await this.nameOf(targetUserId)}`,
+        });
+        return { cancelled: true };
     }
 
     /**

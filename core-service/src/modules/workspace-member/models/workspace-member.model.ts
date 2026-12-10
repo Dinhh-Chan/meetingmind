@@ -31,4 +31,10 @@ export class WorkspaceMemberModel extends Model implements WorkspaceMember {
 
     @Column({ type: DataType.DATE, allowNull: true })
     notificationsSeenAt?: Date;
+
+    @Column({ type: DataType.STRING, allowNull: true })
+    invitedById?: string;
+
+    @Column({ type: DataType.DATE, allowNull: true })
+    invitedAt?: Date;
 }

@@ -54,4 +54,20 @@ export class WorkspaceMember implements BaseEntity {
     @IsOptional()
     @EntityDefinition.field({ label: "Lần cuối xem thông báo" })
     notificationsSeenAt?: Date;
+
+    /**
+     * Người gửi lời mời (khi trạng thái là invited)
+     */
+    @IsString()
+    @IsOptional()
+    @EntityDefinition.field({ label: "Người mời" })
+    invitedById?: string;
+
+    /**
+     * Thời điểm gửi lời mời
+     */
+    @IsDateString()
+    @IsOptional()
+    @EntityDefinition.field({ label: "Thời điểm mời" })
+    invitedAt?: Date;
 }
