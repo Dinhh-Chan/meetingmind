@@ -57,8 +57,11 @@ def _fold(text: str) -> str:
 
 
 # Gọi bằng "trợ lý ơi": "bot ơi" hay bị chép thành "bầu ti ơi", "bác ơi". Whisper
-# có lúc viết "trợ lí", "chợ lý"; bỏ dấu thì về "tro ly"/"tro li"/"cho ly".
-_WAKE = re.compile(r"(?<![\w])(?:tro|cho) (?:ly|li)\s*(?:oi|a oi)(?![\w])[\s,.:;!?-]*")
+# có lúc viết "trợ lí", "chợ lý", "chưa lý", "trừ lý", "chữ lý"…; bỏ dấu thì về
+# "tro ly", "cho ly", "chua ly"… Chỉ nhận các âm gần "trợ", không nhận chữ bất kỳ
+# trước "ly ơi" để "chị Ly ơi", "cô Ly ơi" (gọi người tên Ly) không thành gọi bot.
+_WAKE_FIRST = r"(?:tro|tru|tra|trua|tre|tho|cho|chu|chua|cha)"
+_WAKE = re.compile(rf"(?<![\w]){_WAKE_FIRST} (?:ly|li)\s*(?:oi|a oi)(?![\w])[\s,.:;!?-]*")
 # Câu gọi phải nằm ở đầu câu nói (cho phép vài chữ thừa như "ờ", "này").
 _WAKE_WITHIN = 25
 
@@ -316,17 +319,41 @@ class VoiceAssistant:
             log.info("Bỏ câu hỏi giọng nói: quá %d câu/phút", RATE_LIMIT)
             return
         log.info("Câu hỏi giọng nói (%d ký tự)", len(question))
+        started = time.monotonic()
         answer = await self.hooks.ask(question, "giọng nói")
-        if self.hooks.post_chat and answer:
-            await self.hooks.post_chat(f'Trả lời câu hỏi bằng giọng nói "{question[:120]}": {answer}')
-        await self.say(spoken_text(answer) if answer else NO_ANSWER)
+        answered = time.monotonic()
+        chat: asyncio.Task | None = None
 
-    async def say(self, text: str) -> None:
+        def send_chat() -> None:
+            nonlocal chat
+            if self.hooks.post_chat and answer:
+                chat = asyncio.create_task(
+                    self.hooks.post_chat(f'Trả lời câu hỏi bằng giọng nói "{question[:120]}": {answer}')
+                )
+
+        def on_air() -> None:
+            # Gõ tin vào chat Meet mất 2–3 giây: gửi trong lúc đang nói, đừng bắt
+            # người hỏi chờ gửi xong mới được nghe.
+            log.info("Bắt đầu trả lời: hỏi %.1fs, tạo giọng và bật mic %.1fs", answered - started, time.monotonic() - answered)
+            send_chat()
+
+        try:
+            await self.say(spoken_text(answer) if answer else NO_ANSWER, on_air)
+        finally:
+            # Không nói được (tạo giọng lỗi) thì câu trả lời vẫn phải có trong chat.
+            if chat is None:
+                send_chat()
+            if chat is not None:
+                await chat
+
+    async def say(self, text: str, on_air: Callable[[], None] | None = None) -> None:
         async with self.speak_lock:
             audio = await self.hooks.tts(text)
             self.speaking = True
             try:
                 await self.hooks.set_mic(True)
+                if on_air:
+                    on_air()
                 await self.hooks.play(audio)
             finally:
                 await self.hooks.set_mic(False)

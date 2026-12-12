@@ -27,6 +27,11 @@ from app.voice import (
         ("Chợ lý ơi. Quyết định tuần trước là gì?", "Quyết định tuần trước là gì"),
         ("Trợ lý à ơi deadline", "deadline"),
         ("Trợ lý ơi.", ""),
+        # Whisper nghe nhầm "trợ" (bản ghi thật trên Meet, 10/12).
+        ("Chưa Lý ơi", ""),
+        ("Chưa lý ơi, hôm nay họp gì", "hôm nay họp gì"),
+        ("Trừ lý ơi chào thầy đi", "chào thầy đi"),
+        ("Chữ lý ơi", ""),
     ],
 )
 def test_nhan_cau_goi(text, expected):
@@ -39,6 +44,9 @@ def test_nhan_cau_goi(text, expected):
         "Mình nghĩ trợ lý này cần sửa lại",  # nói về trợ lý, không gọi
         "Bot ơi hạn là khi nào",  # giọng nói chỉ nhận "trợ lý ơi"
         "Bác ơi cho cháu hỏi",
+        "Chị Ly ơi cho em hỏi",  # gọi người tên Ly
+        "Cô Li ơi em nộp bài rồi",
+        "Em Ly ơi",
         "Hôm nay mình bàn về phần giao diện và sau đó nếu còn thời gian thì trợ lý ơi",  # quá xa đầu câu
         "",
     ],
@@ -133,8 +141,46 @@ def test_hoi_bang_giong_tra_loi_bang_giong_va_chat():
 
     asyncio.run(run())
     assert fake.events[0] == ("ask", "hạn nộp báo cáo là khi nào", "giọng nói")
-    assert fake.events[1][0] == "chat" and "Nguồn: Họp tuần" in fake.events[1][1]
-    assert fake.events[2:] == [("tts", "Hạn là 20/12"), ("mic", True), ("play",), ("mic", False)]
+    chat = [e for e in fake.events if e[0] == "chat"]
+    assert len(chat) == 1 and "Nguồn: Họp tuần" in chat[0][1]
+    assert [e for e in fake.events[1:] if e[0] != "chat"] == [("tts", "Hạn là 20/12"), ("mic", True), ("play",), ("mic", False)]
+
+
+def test_noi_ngay_khong_cho_gui_chat_xong():
+    fake = Fake()
+    played = asyncio.Event()
+
+    async def play(audio):
+        played.set()
+
+    async def slow_chat(text):
+        # Chỉ gửi xong sau khi đã phát tiếng: nếu nói phải chờ chat thì treo ở đây.
+        await asyncio.wait_for(played.wait(), timeout=1)
+        fake.events.append(("chat", text))
+
+    async def run():
+        hooks = fake.hooks()
+        hooks.play, hooks.post_chat = play, slow_chat
+        await VoiceAssistant(hooks).on_text("Trợ lý ơi hạn nộp báo cáo là khi nào")
+
+    asyncio.run(run())
+    assert fake.events[-1][0] == "chat"
+
+
+def test_tao_giong_loi_van_gui_chat():
+    fake = Fake()
+
+    async def broken(text):
+        raise RuntimeError("tts hỏng")
+
+    async def run():
+        hooks = fake.hooks()
+        hooks.tts = broken
+        with pytest.raises(RuntimeError):
+            await VoiceAssistant(hooks).on_text("Trợ lý ơi hạn nộp báo cáo là khi nào")
+
+    asyncio.run(run())
+    assert [e[0] for e in fake.events] == ["ask", "chat"]
 
 
 def test_chi_goi_ten_thi_dap_roi_nghe_cau_ke_tiep():
