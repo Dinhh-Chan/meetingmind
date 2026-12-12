@@ -258,10 +258,19 @@ def source_block(n: int, row: dict[str, Any]) -> str:
     return f"[{n}] " + " · ".join(parts) + "\n" + row.get("content", "")
 
 
+# Câu hỏi qua bot trong phòng họp: người hỏi đang chờ nghe bot đọc. Câu trả lời dài
+# vừa lâu viết, vừa lâu tạo giọng (đo 12/12: 60 ký tự 0,6 giây, 440 ký tự 1,4–2,7 giây).
+BRIEF_RULE = (
+    "Câu trả lời này sẽ được đọc thành tiếng trong cuộc họp: trả lời thẳng vào ý chính, "
+    "tối đa 2 câu ngắn, khoảng 40 từ. Nhiều mục thì nêu số lượng và tối đa 3 mục quan trọng nhất."
+)
+
+
 def build_qa_messages(
     question: str,
     sources: list[dict[str, Any]],
     history: list[dict[str, str]] | None = None,
+    brief: bool = False,
 ) -> list[dict[str, str]]:
     messages = [{"role": "system", "content": SYSTEM_PROMPT.format(insufficient=INSUFFICIENT_ANSWER)}]
     for turn in history or []:
@@ -273,7 +282,7 @@ def build_qa_messages(
         content = _CITE_WITH_SPACE_RE.sub("", content)[:2000]
         messages.append({"role": turn["role"], "content": content})
     blocks = "\n\n".join(source_block(i, row) for i, row in enumerate(sources, 1))
-    messages.append({"role": "user", "content": f"NGUỒN:\n\n{blocks}\n\nCÂU HỎI: {question}"})
+    messages.append({"role": "user", "content": f"NGUỒN:\n\n{blocks}\n\nCÂU HỎI: {question}" + (f"\n\n{BRIEF_RULE}" if brief else "")})
     return messages
 
 
@@ -677,7 +686,10 @@ class KnowledgeQA:
             # Thông tin cuộc họp đang diễn ra luôn đi đầu, không qua xếp hạng.
             if current_row:
                 sources = [current_row, *sources]
-            raw, model = await self._answer(client, build_qa_messages(asked, sources, history))
+            # Hỏi qua bot trong phòng họp: cả phòng đang chờ nghe, nên trả lời ngắn và
+            # tắt suy luận (Haiku đo 12/12: trung bình 0,9 giây thay vì 2 giây).
+            in_meeting = bool(current_row)
+            raw, model = await self._answer(client, build_qa_messages(asked, sources, history, brief=in_meeting), think=not in_meeting)
         result = finalize(raw, sources, asked, model)
         done = time.perf_counter()
         log.info(
@@ -716,6 +728,7 @@ class KnowledgeQA:
         temperature: float,
         max_tokens: int,
         timeout_s: float,
+        think: bool = True,
     ) -> str:
         if model.startswith("claude-"):
             if self._claude is None:
@@ -725,7 +738,12 @@ class KnowledgeQA:
             # Claude 5.5 không nhận temperature; phần suy luận cũng tính vào
             # max_tokens nên không hạ dưới mức của câu trả lời.
             call = complete_claude(
-                self._claude, model, messages, max(max_tokens, self.settings.max_tokens), self.settings.claude_effort
+                self._claude,
+                model,
+                messages,
+                max(max_tokens, self.settings.max_tokens),
+                self.settings.claude_effort,
+                think,
             )
             return await asyncio.wait_for(call, timeout=min(timeout_s, self.settings.claude_timeout_s))
         body = {
@@ -774,12 +792,14 @@ class KnowledgeQA:
             log.warning("Xếp hạng lại lỗi, dùng thứ tự vector: %s", str(err) or type(err).__name__)
             return None
 
-    async def _answer(self, client: httpx.AsyncClient, messages: list[dict[str, str]]) -> tuple[dict[str, Any], str]:
+    async def _answer(
+        self, client: httpx.AsyncClient, messages: list[dict[str, str]], think: bool = True
+    ) -> tuple[dict[str, Any], str]:
         errors: list[str] = []
         for model in [m for m in (self.settings.model, self.settings.fallback_model) if m]:
             s = self.settings
             try:
-                content = await self._complete(client, model, messages, s.temperature, s.max_tokens, s.timeout_s)
+                content = await self._complete(client, model, messages, s.temperature, s.max_tokens, s.timeout_s, think)
                 return parse_json(content), model
             except (httpx.HTTPError, LlmError, asyncio.TimeoutError) as err:
                 reason = str(err) or type(err).__name__

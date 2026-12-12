@@ -387,16 +387,18 @@ def new_claude_client() -> Any:
 
 
 async def complete_claude(
-    client: Any, model: str, messages: list[dict[str, str]], max_tokens: int, effort: str
+    client: Any, model: str, messages: list[dict[str, str]], max_tokens: int, effort: str, think: bool = True
 ) -> str:
     """Gọi Claude theo luồng (max_tokens lớn, gọi thường có thể quá giờ chờ của SDK).
 
-    Dùng chung cho phân tích biên bản và hỏi đáp (knowledge_qa.py).
+    Dùng chung cho phân tích biên bản và hỏi đáp (knowledge_qa.py). think=False tắt
+    suy luận cho việc cần trả lời ngay; chỉ Haiku 5.5 nhận (Opus, Sonnet 5.5 báo lỗi 400).
     """
     import anthropic
 
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     conversation = [m for m in messages if m["role"] != "system"]
+    extra: dict[str, Any] = {} if think or not model.startswith("claude-haiku") else {"thinking": {"type": "disabled"}}
     try:
         async with client.messages.stream(
             model=model,
@@ -404,6 +406,7 @@ async def complete_claude(
             system=system,
             messages=conversation,
             output_config={"effort": effort},
+            **extra,
         ) as stream:
             message = await stream.get_final_message()
     except anthropic.APIError as err:

@@ -42,6 +42,8 @@ NO_ANSWER = "Xin lỗi, mình chưa trả lời được lúc này."
 FOLLOW_UP_S = 10
 # Đọc tối đa ngần ấy ký tự; phần còn lại (và nguồn) xem trong chat.
 MAX_SPOKEN = 600
+# Phần đọc trước dài ít nhất ngần ấy ký tự (khoảng 2,5 giây đọc).
+FIRST_PART_MIN = 40
 RATE_LIMIT = 4
 RATE_WINDOW_S = 60
 # Lời thoại gần nhất gửi kèm câu hỏi ("vừa giao việc gì", "vừa nói gì"): giữ
@@ -85,6 +87,17 @@ def spoken_text(answer: str) -> str:
         cut = text.rfind(" ", 0, MAX_SPOKEN)
         text = text[: cut if cut > 0 else MAX_SPOKEN] + ". Phần còn lại mình gửi trong chat."
     return text
+
+
+def split_first(text: str) -> tuple[str, str]:
+    """Tách câu đầu để tạo giọng và đọc ngay, phần sau tạo giọng trong lúc đang đọc.
+
+    Câu đầu quá ngắn ("Dạ có.") thì gộp câu kế: đọc xong trước khi phần sau kịp có
+    giọng sẽ thành một quãng lặng giữa câu trả lời."""
+    for m in re.finditer(r"[.!?…]\s+", text):
+        if m.end() >= FIRST_PART_MIN:
+            return text[: m.end()].strip(), text[m.end() :].strip()
+    return text, ""
 
 
 def to_wav(pcm: bytes) -> bytes:
@@ -348,17 +361,26 @@ class VoiceAssistant:
 
     async def say(self, text: str, on_air: Callable[[], None] | None = None) -> None:
         async with self.speak_lock:
-            audio = await self.hooks.tts(text)
-            self.speaking = True
+            first, rest = split_first(text)
+            rest_audio = asyncio.create_task(self.hooks.tts(rest)) if rest else None
             try:
-                await self.hooks.set_mic(True)
-                if on_air:
-                    on_air()
-                await self.hooks.play(audio)
+                audio = await self.hooks.tts(first)
+                self.speaking = True
+                try:
+                    await self.hooks.set_mic(True)
+                    if on_air:
+                        on_air()
+                    await self.hooks.play(audio)
+                    if rest_audio:
+                        await self.hooks.play(await rest_audio)
+                finally:
+                    await self.hooks.set_mic(False)
+                    self.speaking = False
+                    self.quiet_until = time.monotonic() + 1.0
             finally:
-                await self.hooks.set_mic(False)
-                self.speaking = False
-                self.quiet_until = time.monotonic() + 1.0
+                if rest_audio:
+                    rest_audio.cancel()
+                    await asyncio.gather(rest_audio, return_exceptions=True)
 
     async def stop(self) -> None:
         for task in self.tasks:

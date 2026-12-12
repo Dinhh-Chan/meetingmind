@@ -315,6 +315,23 @@ def test_claude_answers_without_calling_gateway_chat():
     assert seen[0]["system"] and [m["role"] for m in seen[0]["messages"]] == ["user"]
 
 
+def test_in_meeting_question_is_brief_and_skips_thinking():
+    from tests.test_llm_analyzer import claude_events
+
+    seen: list[dict] = []
+
+    def handler(body):
+        seen.append(body)
+        return 200, claude_events(json.dumps({"answer": "Chốt PostgreSQL [1].", "citations": [1], "insufficient": False}, ensure_ascii=False))
+
+    qa = claude_qa(Gateway(), handler)
+    asyncio.run(qa.ask("ws", "Chốt gì?", [], current=CURRENT))
+    asyncio.run(qa.ask("ws", "Chốt gì?", ["m1"]))
+    in_meeting, web = seen
+    assert in_meeting["thinking"] == {"type": "disabled"} and "đọc thành tiếng" in in_meeting["messages"][-1]["content"]
+    assert "thinking" not in web and "đọc thành tiếng" not in web["messages"][-1]["content"]
+
+
 @pytest.mark.parametrize("has_client", [True, False])
 def test_claude_error_or_missing_key_uses_fallback(monkeypatch, has_client):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)

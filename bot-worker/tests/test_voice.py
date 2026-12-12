@@ -167,6 +167,37 @@ def test_noi_ngay_khong_cho_gui_chat_xong():
     assert fake.events[-1][0] == "chat"
 
 
+def test_cau_dai_doc_cau_dau_truoc():
+    first = "Anh An giao Bình sửa ba lỗi giỏ hàng trước thứ Sáu."
+    rest = "Chi chuẩn bị slide cho buổi demo."
+    assert voice.split_first(f"{first} {rest}") == (first, rest)
+    assert voice.split_first(first) == (first, "")
+    # Câu đầu quá ngắn thì gộp câu kế, khỏi có quãng lặng.
+    assert voice.split_first(f"Dạ có. {first} {rest}") == (f"Dạ có. {first}", rest)
+
+    fake = Fake(f"{first} {rest}")
+    first_played = asyncio.Event()
+
+    async def tts(text):
+        if text == rest.rstrip("."):
+            # Giọng phần sau chỉ xong sau khi câu đầu đã phát: nói không được chờ cả đoạn.
+            await asyncio.wait_for(first_played.wait(), timeout=1)
+        return text.encode()
+
+    async def play(audio):
+        first_played.set()
+        fake.events.append(("play", audio.decode()))
+
+    async def run():
+        hooks = fake.hooks()
+        hooks.tts, hooks.play = tts, play
+        await VoiceAssistant(hooks).on_text("Trợ lý ơi có việc gì mới")
+
+    asyncio.run(run())
+    assert [e for e in fake.events if e[0] in ("play", "mic")] == [
+        ("mic", True), ("play", first), ("play", rest.rstrip(".")), ("mic", False)]
+
+
 def test_tao_giong_loi_van_gui_chat():
     fake = Fake()
 
