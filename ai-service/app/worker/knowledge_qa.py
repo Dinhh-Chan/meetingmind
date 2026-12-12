@@ -54,7 +54,7 @@ from app.worker.knowledge_threads import (
     new_id,
     thread_title,
 )
-from app.worker.llm_analyzer import LlmError, parse_json, stream_completion
+from app.worker.llm_analyzer import LlmError, complete_claude, new_claude_client, parse_json, stream_completion
 
 log = logging.getLogger("app.knowledge")
 
@@ -137,6 +137,11 @@ class QaSettings:
     # (lùi về ghép lượt hỏi đáp trước vào câu tìm kiếm).
     rewrite_model: str = "GLM-5.2"
     rewrite_timeout_s: float = 15.0
+    # Model tên "claude-…" gọi thẳng Claude (key ANTHROPIC_API_KEY), còn lại gọi
+    # gateway FPT. Claude thường trả trong 1–2 giây: quá giờ này thì sang model dự
+    # phòng, đừng để người trong cuộc họp chờ hết timeout_s.
+    claude_timeout_s: float = 20.0
+    claude_effort: str = "low"
 
     @classmethod
     def from_env(cls) -> "QaSettings":
@@ -150,6 +155,7 @@ class QaSettings:
             rewrite_model=env("AI_QA_REWRITE_MODEL", env("AI_QA_MODEL", cls.rewrite_model)),
             relevance_floor=float(env("AI_QA_RELEVANCE_FLOOR", str(cls.relevance_floor))),
             timeout_s=float(env("AI_QA_TIMEOUT_S", str(cls.timeout_s))),
+            claude_effort=env("AI_QA_CLAUDE_EFFORT", cls.claude_effort),
         )
 
 
@@ -554,8 +560,10 @@ class KnowledgeQA:
         embedder: EmbeddingClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         threads: ThreadStore | None = None,
+        claude_client: Any = None,
     ) -> None:
         self.settings = settings or QaSettings.from_env()
+        self._claude = claude_client
         self._search = search or knowledge_store.search
         self._list_sources = list_sources or knowledge_store.list_sources
         self._transport = transport
@@ -700,19 +708,44 @@ class KnowledgeQA:
         rows = await asyncio.to_thread(self._list_sources, workspace_id, meeting_ids)
         return [source_summary(r) for r in rows]
 
+    async def _complete(
+        self,
+        client: httpx.AsyncClient,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+        timeout_s: float,
+    ) -> str:
+        if model.startswith("claude-"):
+            if self._claude is None:
+                if not os.environ.get("ANTHROPIC_API_KEY"):
+                    raise LlmError("chưa có ANTHROPIC_API_KEY")
+                self._claude = new_claude_client()
+            # Claude 5.5 không nhận temperature; phần suy luận cũng tính vào
+            # max_tokens nên không hạ dưới mức của câu trả lời.
+            call = complete_claude(
+                self._claude, model, messages, max(max_tokens, self.settings.max_tokens), self.settings.claude_effort
+            )
+            return await asyncio.wait_for(call, timeout=min(timeout_s, self.settings.claude_timeout_s))
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        return await asyncio.wait_for(stream_completion(client, body), timeout=timeout_s)
+
     async def _standalone(self, client: httpx.AsyncClient, question: str, history: list[dict[str, str]]) -> str | None:
         """Câu hỏi nối tiếp → câu đủ nghĩa; None nếu tắt hoặc lỗi (bên gọi lùi về cách cũ)."""
         if not self.settings.rewrite_model:
             return None
-        body = {
-            "model": self.settings.rewrite_model,
-            "messages": build_rewrite_messages(question, history),
-            "temperature": 0.0,
-            "max_tokens": 1024,
-            "stream": True,
-        }
+        s = self.settings
         try:
-            content = await asyncio.wait_for(stream_completion(client, body), timeout=self.settings.rewrite_timeout_s)
+            content = await self._complete(
+                client, s.rewrite_model, build_rewrite_messages(question, history), 0.0, 1024, s.rewrite_timeout_s
+            )
             return parse_rewrite(parse_json(content), question)
         except (httpx.HTTPError, LlmError, asyncio.TimeoutError) as err:
             log.warning("Viết lại câu hỏi nối tiếp lỗi, tìm bằng câu ghép lượt trước: %s", str(err) or type(err).__name__)
@@ -744,15 +777,9 @@ class KnowledgeQA:
     async def _answer(self, client: httpx.AsyncClient, messages: list[dict[str, str]]) -> tuple[dict[str, Any], str]:
         errors: list[str] = []
         for model in [m for m in (self.settings.model, self.settings.fallback_model) if m]:
-            body = {
-                "model": model,
-                "messages": messages,
-                "temperature": self.settings.temperature,
-                "max_tokens": self.settings.max_tokens,
-                "stream": True,
-            }
+            s = self.settings
             try:
-                content = await asyncio.wait_for(stream_completion(client, body), timeout=self.settings.timeout_s)
+                content = await self._complete(client, model, messages, s.temperature, s.max_tokens, s.timeout_s)
                 return parse_json(content), model
             except (httpx.HTTPError, LlmError, asyncio.TimeoutError) as err:
                 reason = str(err) or type(err).__name__

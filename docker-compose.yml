@@ -247,7 +247,10 @@ services:
       # Phải trùng model ai-worker dùng khi lập chỉ mục (cùng không gian vector).
       AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-Vietnamese_Embedding}
       AI_RERANK_MODEL: ${AI_RERANK_MODEL:-bge-reranker-v2-m3}
-      AI_QA_MODEL: ${AI_QA_MODEL:-GLM-5.2}
+      # Hỏi đáp (web và bot Meet): Claude Haiku trả trong 1–2 giây, GLM-5.2 có lúc
+      # suy luận tới 18 giây. Claude lỗi hoặc thiếu key thì dùng model dự phòng của FPT.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_QA_MODEL: ${AI_QA_MODEL:-claude-haiku-5-5}
       AI_QA_FALLBACK_MODEL: ${AI_QA_FALLBACK_MODEL:-DeepSeek-V4.1-Flash}
     # Model nhận giọng (sherpa-onnx) dùng chung với ai-worker cho đăng ký giọng nói:
     # vân giọng lúc đăng ký và lúc họp phải ra từ cùng một model.

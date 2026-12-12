@@ -283,6 +283,51 @@ def test_both_models_fail_raises():
         asyncio.run(make_qa(gateway).ask("ws", "Hỏi?", ["m1"]))
 
 
+# ---------- Claude trả lời ----------
+
+
+def claude_qa(gateway: Gateway, handler) -> KnowledgeQA:
+    from dataclasses import replace
+
+    from tests.test_llm_analyzer import claude_client
+
+    qa = make_qa(gateway)
+    qa.settings = replace(qa.settings, model="claude-haiku-5-5")
+    qa._claude = claude_client(handler) if handler else None
+    return qa
+
+
+def test_claude_answers_without_calling_gateway_chat():
+    from tests.test_llm_analyzer import claude_events
+
+    seen: list[dict] = []
+
+    def handler(body):
+        seen.append(body)
+        return 200, claude_events(json.dumps({"answer": "Chốt PostgreSQL [1].", "citations": [1], "insufficient": False}, ensure_ascii=False))
+
+    gateway = Gateway()
+    result = asyncio.run(claude_qa(gateway, handler).ask("ws", "Nhóm chốt dùng cơ sở dữ liệu gì?", ["m1"]))
+    assert result["model"] == "claude-haiku-5-5" and result["citations"][0]["sourceId"] == "tv1"
+    assert "/v1/chat/completions" not in gateway.calls
+    # Claude 5.5 báo lỗi 400 nếu gửi temperature; system nằm ngoài messages.
+    assert "temperature" not in seen[0] and seen[0]["output_config"] == {"effort": "low"}
+    assert seen[0]["system"] and [m["role"] for m in seen[0]["messages"]] == ["user"]
+
+
+@pytest.mark.parametrize("has_client", [True, False])
+def test_claude_error_or_missing_key_uses_fallback(monkeypatch, has_client):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    def backup(body):
+        assert body["model"] == "backup"
+        return sse(json.dumps({"answer": "Chốt PostgreSQL [1].", "citations": [1], "insufficient": False}, ensure_ascii=False))
+
+    error = json.dumps({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}})
+    qa = claude_qa(Gateway(chat=[backup]), (lambda body: (529, error)) if has_client else None)
+    assert asyncio.run(qa.ask("ws", "Nhóm chốt gì?", ["m1"]))["model"] == "backup"
+
+
 # ---------- nhúng vector ----------
 
 

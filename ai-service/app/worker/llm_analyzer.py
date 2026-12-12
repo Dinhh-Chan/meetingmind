@@ -353,36 +353,14 @@ class LlmAnalyzer:
         return [("openai", m) for m in (s.model, s.fallback_model) if m]
 
     async def _complete_anthropic(self, model: str, messages: list[dict[str, str]]) -> str:
-        """Gọi Claude theo luồng (max_tokens lớn, gọi thường có thể quá giờ chờ của SDK)."""
-        import anthropic
-
         if self._anthropic is None:
-            # Key lấy từ ANTHROPIC_API_KEY; SDK tự thử lại lỗi tạm (429, 5xx) 2 lần.
-            self._anthropic = anthropic.AsyncAnthropic()
-        system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-        conversation = [m for m in messages if m["role"] != "system"]
-
-        async def run():
-            async with self._anthropic.messages.stream(
-                model=model,
-                max_tokens=self.settings.anthropic_max_tokens,
-                system=system,
-                messages=conversation,
-                output_config={"effort": self.settings.anthropic_effort},
-            ) as stream:
-                return await stream.get_final_message()
-
-        try:
-            message = await asyncio.wait_for(run(), timeout=self.settings.timeout_s)
-        except anthropic.APIError as err:
-            raise LlmError(f"Claude: {type(err).__name__}: {str(err)[:300]}") from err
-        if message.stop_reason == "max_tokens":
-            raise LlmError("hết max_tokens trước khi trả xong JSON")
-        if message.stop_reason == "refusal":
-            category = getattr(message.stop_details, "category", None)
-            raise LlmError(f"Claude từ chối trả lời ({category})")
-        log.info("Claude %s: %d token vào, %d token ra", model, message.usage.input_tokens, message.usage.output_tokens)
-        return "".join(block.text for block in message.content if block.type == "text")
+            self._anthropic = new_claude_client()
+        return await asyncio.wait_for(
+            complete_claude(
+                self._anthropic, model, messages, self.settings.anthropic_max_tokens, self.settings.anthropic_effort
+            ),
+            timeout=self.settings.timeout_s,
+        )
 
     async def _complete(self, client: httpx.AsyncClient, model: str, messages: list[dict[str, str]]) -> str:
         # Truyền luồng: mô hình suy luận có thể nghĩ hơn một phút trước khi ra
@@ -399,6 +377,44 @@ class LlmAnalyzer:
 
     async def _stream(self, client: httpx.AsyncClient, body: dict[str, Any]) -> str:
         return await stream_completion(client, body)
+
+
+def new_claude_client() -> Any:
+    """Key lấy từ ANTHROPIC_API_KEY; SDK tự thử lại lỗi tạm (429, 5xx) 2 lần."""
+    import anthropic
+
+    return anthropic.AsyncAnthropic()
+
+
+async def complete_claude(
+    client: Any, model: str, messages: list[dict[str, str]], max_tokens: int, effort: str
+) -> str:
+    """Gọi Claude theo luồng (max_tokens lớn, gọi thường có thể quá giờ chờ của SDK).
+
+    Dùng chung cho phân tích biên bản và hỏi đáp (knowledge_qa.py).
+    """
+    import anthropic
+
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    conversation = [m for m in messages if m["role"] != "system"]
+    try:
+        async with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            system=system,
+            messages=conversation,
+            output_config={"effort": effort},
+        ) as stream:
+            message = await stream.get_final_message()
+    except anthropic.APIError as err:
+        raise LlmError(f"Claude: {type(err).__name__}: {str(err)[:300]}") from err
+    if message.stop_reason == "max_tokens":
+        raise LlmError("hết max_tokens trước khi trả xong JSON")
+    if message.stop_reason == "refusal":
+        category = getattr(message.stop_details, "category", None)
+        raise LlmError(f"Claude từ chối trả lời ({category})")
+    log.info("Claude %s: %d token vào, %d token ra", model, message.usage.input_tokens, message.usage.output_tokens)
+    return "".join(block.text for block in message.content if block.type == "text")
 
 
 async def stream_completion(client: httpx.AsyncClient, body: dict[str, Any]) -> str:
