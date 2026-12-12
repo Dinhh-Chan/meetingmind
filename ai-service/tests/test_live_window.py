@@ -90,3 +90,12 @@ def test_cau_dang_noi_do_khong_qua_luot_sua(monkeypatch):
     out = live_transcribe.transcribe_window(np.zeros(16000 * 4, dtype=np.float32), "vi")
     assert [t for _, _, t in out] == ["xong rồi", "đang nói"]
     assert len(calls) == 1 and calls[0][0][2] == " xong"
+
+
+def test_goi_y_cau_goi_thi_bo_luot_sua_tu(monkeypatch):
+    model = FakeModel()
+    monkeypatch.setattr(live_transcribe, "_load_model", lambda s: model)
+    monkeypatch.setattr(live_transcribe, "speech_filter", lambda audio: {"vad_filter": True})
+    monkeypatch.setattr(live_transcribe.refine, "enabled", lambda: True)
+    live_transcribe.transcribe_window(np.zeros(16000 * 4, dtype=np.float32), "vi", "Trợ lý ơi")
+    assert model.calls[0]["hotwords"] == "Trợ lý ơi" and model.calls[0]["word_timestamps"] is False

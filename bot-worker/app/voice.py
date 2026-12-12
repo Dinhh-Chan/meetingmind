@@ -36,6 +36,7 @@ SAMPLE_RATE = 16_000
 FRAME_MS = 30
 FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * 2  # s16le mono
 
+WAKE_PHRASE = "Trợ lý ơi"
 ACK = "Dạ, mình nghe đây."
 NO_ANSWER = "Xin lỗi, mình chưa trả lời được lúc này."
 # Gọi "trợ lý ơi" rồi ngừng: câu nói kế tiếp trong ngần ấy giây là câu hỏi.
@@ -77,6 +78,36 @@ def detect_wake(text: str) -> str | None:
         return None
     rest = raw[m.end():] if len(folded) == len(raw) else folded[m.end():]
     return rest.strip(" ,.:;!?-").strip()
+
+
+# "… ơi" ở đầu câu: phần sau là lời hỏi, dù tên gọi bị chép thành gì.
+_CALL = re.compile(r"(?<![\w])oi(?![\w])[\s,.:;!?-]*")
+# Gọi người khác ("thầy ơi", "chị Ly ơi"): gợi ý có thể kéo thành "trợ lý ơi".
+_OTHER_CALL = re.compile(r"(?<![\w])(?:thay|co|anh|chi|em|ban|nguoi|bac|me)(?: (?:ly|li))? oi(?![\w])")
+
+
+def recover_wake(text: str, hinted: str) -> str | None:
+    """Câu gọi bot bị chép sai, tìm lại bằng bản nghe có gợi ý WAKE_PHRASE.
+
+    Whisper hay chép "trợ lý ơi" thành "trời ơi", "chủ lươi ơi", "trưởng lý ơi": nghe
+    lại có gợi ý thì ra đúng. Trên 779 đoạn nói trong 19 bản ghi của bot: bắt 45 câu gọi
+    thay vì 29. Lời hỏi lấy của bản nghe thường khi được, vì bản có gợi ý có lúc lặp
+    "trợ lý" thay cho lời hỏi. Trả về câu đã sửa; None nếu không phải gọi bot."""
+    question = detect_wake(hinted)
+    if question is None:
+        return None
+    raw = unicodedata.normalize("NFC", text or "").strip()
+    folded = _fold(raw)
+    other = _OTHER_CALL.search(folded)
+    if other and other.start() <= _WAKE_WITHIN:
+        return None
+    m = _CALL.search(folded)
+    if m and m.start() <= _WAKE_WITHIN and len(folded) == len(raw):
+        question = raw[m.end() :].strip()
+        # Chỉ than "Trời ơi!" thì không phải gọi bot.
+        if folded.startswith("troi oi") and len(question.split()) < 2:
+            return None
+    return f"{WAKE_PHRASE}, {question}" if question else f"{WAKE_PHRASE}."
 
 
 def spoken_text(answer: str) -> str:
@@ -190,8 +221,10 @@ class VoiceClient:
         with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 - URL nội bộ từ cấu hình
             return res.read()
 
-    async def transcribe(self, pcm: bytes) -> str:
+    async def transcribe(self, pcm: bytes, hint: str | None = None) -> str:
         body = {"audio": base64.b64encode(to_wav(pcm)).decode(), "language": "vi"}
+        if hint:
+            body["hint"] = hint
         data = json.loads(await asyncio.to_thread(self._post, "/internal/voice/live-window", body))
         return " ".join(s["text"].strip() for s in data.get("segments", []) if s.get("text")).strip()
 
@@ -214,6 +247,8 @@ class VoiceHooks:
     post_chat: Callable[[str], Awaitable[None]] | None = None
     # Ai nói nhiều nhất trong khoảng (giây trước, giây trước) tính từ bây giờ, theo ô Meet.
     speaker: Callable[[float, float], Awaitable[str | None]] | None = None
+    # Nghe lại một câu, ưu tiên cụm từ cho trước (dò câu gọi bot bị chép sai).
+    transcribe_hint: Callable[[bytes, str], Awaitable[str]] | None = None
 
 
 class VoiceAssistant:
@@ -273,10 +308,27 @@ class VoiceAssistant:
             try:
                 text = await self.hooks.transcribe(pcm)
                 if text:
+                    text = await self.check_wake(pcm, text)
                     await self.remember(text, ended, len(pcm) / (SAMPLE_RATE * 2))
                     await self.on_text(text)
             except Exception as err:  # noqa: BLE001 - một câu lỗi không được dừng việc nghe
                 log.warning("Xử lý câu nói lỗi: %s", str(err)[:200])
+
+    async def check_wake(self, pcm: bytes, text: str) -> str:
+        """Câu không nghe ra lời gọi bot thì nghe lại có gợi ý; là gọi bot thì trả câu đã sửa."""
+        if not self.hooks.transcribe_hint or detect_wake(text) is not None:
+            return text
+        if time.monotonic() < self.awaiting_until:
+            return text  # đang chờ câu hỏi, không cần lời gọi
+        try:
+            fixed = recover_wake(text, await self.hooks.transcribe_hint(pcm, WAKE_PHRASE))
+        except Exception as err:  # noqa: BLE001 - không nghe lại được thì giữ bản đầu
+            log.debug("Nghe lại câu gọi lỗi: %s", str(err)[:120])
+            return text
+        if fixed is None:
+            return text
+        log.info("Nghe lại ra câu gọi bot (bản đầu chép sai)")
+        return fixed
 
     # ------------------------------------------------------- nhớ lời thoại
 

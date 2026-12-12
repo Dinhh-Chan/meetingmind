@@ -404,6 +404,7 @@ class MeetBot:
         hooks = VoiceHooks(
             ask=self._ask,
             transcribe=self.voice_client.transcribe,
+            transcribe_hint=self.voice_client.transcribe,
             tts=self.voice_client.tts,
             play=play_wav,
             set_mic=self.set_mic,

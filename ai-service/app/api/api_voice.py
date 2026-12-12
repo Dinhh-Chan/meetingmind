@@ -51,6 +51,11 @@ class LiveUtteranceRequest(BaseModel):
     language: str | None = "vi"
 
 
+class LiveWindowRequest(LiveUtteranceRequest):
+    # Cụm từ gợi ý cho Whisper (bot Meet: câu gọi "trợ lý ơi"). Có gợi ý thì bỏ lượt sửa từ.
+    hint: str | None = Field(default=None, max_length=100)
+
+
 class LiveUtteranceResponse(BaseModel):
     text: str
     language: str | None
@@ -130,7 +135,7 @@ def live_utterance(body: LiveUtteranceRequest) -> LiveUtteranceResponse:
 
 
 @router.post("/live-window", response_model=LiveWindowResponse)
-def live_window(body: LiveUtteranceRequest) -> LiveWindowResponse:
+def live_window(body: LiveWindowRequest) -> LiveWindowResponse:
     """Phiên âm trực tiếp kiểu cửa sổ trượt: chép lời phần âm thanh chưa chốt, trả các câu kèm mốc."""
     from app.worker import live_transcribe
 
@@ -138,7 +143,7 @@ def live_window(body: LiveUtteranceRequest) -> LiveWindowResponse:
 
     audio = _decode(body.audio)
     try:
-        segments = live_transcribe.transcribe_window(audio, body.language)
+        segments = live_transcribe.transcribe_window(audio, body.language, body.hint)
     except RuntimeError as err:
         if "cuda" not in str(err).lower():
             raise

@@ -71,17 +71,20 @@ def will_commit(segments: list[tuple[float, float, str]], window_s: float) -> li
     return final
 
 
-def transcribe_window(audio, language: str | None = "vi") -> list[tuple[float, float, str]]:
+def transcribe_window(audio, language: str | None = "vi", hint: str | None = None) -> list[tuple[float, float, str]]:
     """Các câu (bắt đầu, kết thúc, chữ) trong một cửa sổ âm thanh, đã bỏ câu bịa.
 
     Lượt sửa từ tiếng Việt chỉ chạy cho câu sắp được chốt: câu đang nói dở còn
     được gửi lại ở lần sau, sửa nó mỗi lần làm một cửa sổ 28 s mất 5–7 s thay vì
     dưới 1 s. Câu đã chốt không được gửi lại nên mỗi câu chỉ sửa một lần.
+
+    hint: cụm từ Whisper nên ưu tiên khi nghe không rõ (hotwords). Chỉ dùng để dò cụm
+    đó, nên bỏ lượt sửa từ (mô hình tiếng Việt không biết gợi ý, có thể sửa ngược lại).
     """
     s = settings()
     beam = int(os.environ.get("AI_LIVE_WINDOW_BEAM_SIZE", "5"))
     # Cùng lượt sửa từ tiếng Việt như bản chính thức, để chữ lúc ghi và sau khi xử lý khớp nhau.
-    polish = refine.enabled() and (language or "vi") == "vi"
+    polish = refine.enabled() and (language or "vi") == "vi" and not hint
     with _lock:
         model = _load_model(s)
         segments, _ = model.transcribe(
@@ -91,6 +94,7 @@ def transcribe_window(audio, language: str | None = "vi") -> list[tuple[float, f
             condition_on_previous_text=False,
             # Lượt sửa cần mốc và độ tự tin từng từ.
             word_timestamps=polish,
+            hotwords=hint or None,
             **speech_filter(audio),
         )
         found = [

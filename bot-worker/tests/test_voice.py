@@ -304,3 +304,59 @@ def test_cau_hoi_sau_khi_goi_ten_khong_vao_loi_thoai():
         return a.recent()
 
     assert asyncio.run(run()) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "hinted", "question"),
+    [
+        # Câu thật trong các phiên bot ngày 9 và 12/12.
+        ("Chủ lươi ơi, hiện tại có những...", "Trợ lý ơi hiện tại có những", "hiện tại có những"),
+        ("Trời ơi, hiện tại có nhiệm vụ nào quá hạn?", "Trợ lý ơi hiện tại có nhiệm vụ nào quá hạn", "hiện tại có nhiệm vụ nào quá hạn"),
+        ("Trưởng lý ơi, chúc thầy ngày mới vui vẻ đi.", "Trợ lý ơi chúc thầy ngày mới vui vẻ đi", "chúc thầy ngày mới vui vẻ đi"),
+        ("Clear tiến độ dự án đến đâu rồi?", "Trợ lý ơi tiến độ dự án đến đâu rồi", "tiến độ dự án đến đâu rồi"),
+        # Bản có gợi ý lặp từ: lấy lời hỏi của bản đầu.
+        ("Trời ơi, chào định chân đi.", "Trợ lý ơi, trợ lý, trợ lý", "chào định chân đi"),
+        ("Cậu Lý ơi!", "Trợ lý ơi", ""),
+    ],
+)
+def test_nghe_lai_ra_cau_goi(text, hinted, question):
+    assert detect_wake(text) is None
+    assert detect_wake(voice.recover_wake(text, hinted)) == question
+
+
+@pytest.mark.parametrize(
+    ("text", "hinted"),
+    [
+        ("Trời ơi!", "Trợ lý ơi"),
+        ("Chị Ly ơi cho em hỏi", "Trợ lý ơi cho em hỏi"),
+        ("Thầy ơi em nộp bài rồi", "Trợ lý ơi em nộp bài rồi"),
+        ("Dự án này là dự án gì?", "Dự án này là dự án gì"),
+    ],
+)
+def test_nghe_lai_khong_phai_goi_bot(text, hinted):
+    assert voice.recover_wake(text, hinted) is None
+
+
+def test_chi_nghe_lai_khi_khong_thay_loi_goi():
+    fake = Fake()
+    hints = []
+
+    async def again(pcm, hint):
+        hints.append(hint)
+        return "Trợ lý ơi hạn nộp báo cáo là khi nào"
+
+    async def broken(pcm, hint):
+        raise RuntimeError("ai-service bận")
+
+    async def run():
+        hooks = fake.hooks()
+        hooks.transcribe_hint = again
+        a = VoiceAssistant(hooks)
+        assert await a.check_wake(b"", "Trợ lý ơi có gì mới") == "Trợ lý ơi có gì mới"
+        assert hints == []
+        assert detect_wake(await a.check_wake(b"", "Trời ơi, hạn nộp báo cáo là khi nào")) == "hạn nộp báo cáo là khi nào"
+        assert hints == ["Trợ lý ơi"]
+        hooks.transcribe_hint = broken
+        assert await a.check_wake(b"", "chuyện khác") == "chuyện khác"
+
+    asyncio.run(run())
