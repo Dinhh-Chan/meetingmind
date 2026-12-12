@@ -563,8 +563,9 @@ export class WorkflowService {
                     !!record && (record.mine || granted.has(Permission.TRANSCRIPT_UPDATE)),
                 reanalyze:
                     !!record && open && (record.mine || granted.has(Permission.TRANSCRIPT_UPDATE)),
-                editMinutes:
-                    !!record?.mine && open && status !== undefined && status !== MinutesVersionStatus.APPROVED,
+                // Đã gửi duyệt thì khoá sửa, để người duyệt đọc đúng bản sẽ được chốt.
+                // Không duyệt thì biên bản về nháp và sửa lại được.
+                editMinutes: !!record?.mine && open && status === MinutesVersionStatus.DRAFT,
                 // Chỉ bản ghi của thư ký (người được chỉ định ghi âm) mới gửi duyệt;
                 // bản ghi của người khác chỉ để người đó xem, không vào luồng duyệt.
                 submit:
@@ -647,8 +648,8 @@ export class WorkflowService {
     }
 
     /**
-     * Sửa biên bản nháp: chỉ người ghi bản đó, trước khi cuộc họp có biên bản
-     * được duyệt. Quyết định lưu kèm vào editorContent vì bản AI lấy quyết định
+     * Sửa biên bản nháp: chỉ người ghi bản đó, trước khi gửi duyệt và trước khi
+     * cuộc họp có biên bản được duyệt. Quyết định lưu kèm vào editorContent vì bản AI lấy quyết định
      * từ đề xuất.
      */
     async updateMinutes(
@@ -666,11 +667,10 @@ export class WorkflowService {
         const { view, record, version } = await this.minutesFor(userId, meeting, edit.minutesVersionId);
         if (!record.mine) throw ApiError.Forbidden("error-minutes-not-owner");
         if (view.approved) throw ApiError.BadRequest("error-minutes-already-approved");
-        this.expectStatus(
-            version.status,
-            MinutesVersionStatus.DRAFT,
-            MinutesVersionStatus.PENDING_APPROVAL,
-        );
+        if (version.status === MinutesVersionStatus.PENDING_APPROVAL) {
+            throw ApiError.BadRequest("error-minutes-pending-approval");
+        }
+        this.expectStatus(version.status, MinutesVersionStatus.DRAFT);
         const clean = (list?: string[]) => list?.map((s) => s.trim()).filter(Boolean);
         const decisions = clean(edit.decisions);
         const openIssues = clean(edit.openIssues);

@@ -41,6 +41,7 @@ export type ErrorCode =
     | "error-minutes-already-approved"
     | "error-minutes-not-owner"
     | "error-minutes-not-secretary"
+    | "error-minutes-pending-approval"
     | "error-user-not-participant"
     | "error-password-not-set"
     | "error-voice-consent-required"
