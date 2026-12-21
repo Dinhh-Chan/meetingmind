@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { AgendaItemSqlRepository } from "./repositories/agenda-item-sql.reposito
 import { AgendaItemService } from "./services/agenda-item.service";
 
 @Module({
-    controllers: [AgendaItemController],
+    controllers: scaffoldCrud([AgendaItemController]),
     providers: [
         AgendaItemService,
         RepositoryProvider(Entity.AGENDA_ITEM, AgendaItemSqlRepository),

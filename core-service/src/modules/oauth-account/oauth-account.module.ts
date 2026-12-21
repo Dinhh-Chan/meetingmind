@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { OauthAccountSqlRepository } from "./repositories/oauth-account-sql.repo
 import { OauthAccountService } from "./services/oauth-account.service";
 
 @Module({
-    controllers: [OauthAccountController],
+    controllers: scaffoldCrud([OauthAccountController]),
     providers: [
         OauthAccountService,
         RepositoryProvider(Entity.OAUTH_ACCOUNT, OauthAccountSqlRepository),

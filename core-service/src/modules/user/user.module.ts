@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -10,7 +11,7 @@ import { UserImportService } from "./service/user-import.service";
 import { UserService } from "./service/user.service";
 
 @Module({
-    controllers: [UserController, UserImportController],
+    controllers: [UserController, ...scaffoldCrud([UserImportController])],
     providers: [
         UserService,
         UserImportService,

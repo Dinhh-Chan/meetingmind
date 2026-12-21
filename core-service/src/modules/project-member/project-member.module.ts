@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ProjectMemberSqlRepository } from "./repositories/project-member-sql.re
 import { ProjectMemberService } from "./services/project-member.service";
 
 @Module({
-    controllers: [ProjectMemberController],
+    controllers: scaffoldCrud([ProjectMemberController]),
     providers: [
         ProjectMemberService,
         RepositoryProvider(Entity.PROJECT_MEMBER, ProjectMemberSqlRepository),

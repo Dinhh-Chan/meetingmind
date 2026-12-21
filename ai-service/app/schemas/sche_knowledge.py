@@ -126,6 +126,20 @@ class ThreadRef(ThreadOwner):
     threadId: str = Field(min_length=1, max_length=200)
 
 
+class RenameThreadBody(ThreadOwner):
+    """Thân PATCH /threads/{threadId}: threadId nằm trên đường dẫn."""
+
+    title: str = Field(max_length=1000)
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not 1 <= len(value) <= 120:
+            raise ValueError("title phải dài 1–120 ký tự")
+        return value
+
+
 class RenameThreadRequest(ThreadRef):
     title: str = Field(max_length=1000)
 

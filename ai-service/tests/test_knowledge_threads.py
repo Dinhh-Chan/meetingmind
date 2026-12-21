@@ -238,6 +238,33 @@ def test_list_newest_first_get_and_rename(env):
     assert [t["threadId"] for t in call(env, "list").json()] == [ids[0], ids[2], ids[1]]
 
 
+def test_rest_routes_read_with_get_rename_with_patch_delete_with_delete(env):
+    """Kiểu REST: đọc bằng GET (threadId trên đường dẫn), cùng quy tắc chủ sở hữu như route POST."""
+    ids = [ask(env, q, meetings=()).json()["threadId"] for q in ("Câu một?", "Câu hai?")]
+    owner = {"workspaceId": WS, "userId": "u1"}
+
+    listed = env.client.get("/internal/knowledge/threads", params=owner, headers=HEADERS)
+    assert listed.status_code == 200
+    assert [t["threadId"] for t in listed.json()] == [ids[1], ids[0]]
+
+    detail = env.client.get(f"/internal/knowledge/threads/{ids[0]}", params=owner, headers=HEADERS)
+    assert detail.status_code == 200 and detail.json()["messages"][0]["content"] == "Câu một?"
+    # Hội thoại của người khác: 404 như không tồn tại; thiếu userId: 422.
+    other = {"workspaceId": WS, "userId": "u2"}
+    assert env.client.get(f"/internal/knowledge/threads/{ids[0]}", params=other, headers=HEADERS).status_code == 404
+    assert env.client.get("/internal/knowledge/threads", params={"workspaceId": WS}, headers=HEADERS).status_code == 422
+    assert env.client.get("/internal/knowledge/threads", params=owner).status_code == 401
+
+    renamed = env.client.patch(f"/internal/knowledge/threads/{ids[0]}", json={**owner, "title": "  Tên  mới "}, headers=HEADERS)
+    assert renamed.json() == {"threadId": ids[0], "title": "Tên mới"}
+    assert env.client.patch(f"/internal/knowledge/threads/{ids[0]}", json={**owner, "title": " "}, headers=HEADERS).status_code == 422
+
+    assert env.client.delete(f"/internal/knowledge/threads/{ids[0]}", params=other, headers=HEADERS).status_code == 404
+    assert env.client.delete(f"/internal/knowledge/threads/{ids[0]}", params=owner, headers=HEADERS).json() == {"deleted": True}
+    assert env.client.delete(f"/internal/knowledge/threads/{ids[0]}", params=owner, headers=HEADERS).status_code == 404
+    assert [t["threadId"] for t in env.client.get("/internal/knowledge/threads", params=owner, headers=HEADERS).json()] == [ids[1]]
+
+
 def test_model_failure_saves_nothing(env):
     env.gateway.chat = [lambda b: httpx.Response(500), lambda b: httpx.Response(500)]
     assert ask(env, Q1).status_code == 502

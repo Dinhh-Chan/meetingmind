@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { TaskDependencySqlRepository } from "./repositories/task-dependency-sql.
 import { TaskDependencyService } from "./services/task-dependency.service";
 
 @Module({
-    controllers: [TaskDependencyController],
+    controllers: scaffoldCrud([TaskDependencyController]),
     providers: [
         TaskDependencyService,
         RepositoryProvider(Entity.TASK_DEPENDENCY, TaskDependencySqlRepository),

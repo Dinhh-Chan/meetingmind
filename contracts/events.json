@@ -227,42 +227,40 @@
       },
       "response": "array · [{ meetingId, meetingTitle, sourceType, sourceId, title, chunks, indexedAt }]"
     },
-    "POST ai-service /internal/knowledge/threads/list": {
+    "GET ai-service /internal/knowledge/threads": {
       "header": "X-Internal-Token",
-      "request": {
+      "query": {
         "workspaceId": "string",
         "userId": "string"
       },
       "response": "array · [{ threadId, title, messageCount, createdAt, updatedAt }] mới nhất trước, bỏ hội thoại đã xoá"
     },
-    "POST ai-service /internal/knowledge/threads/get": {
+    "GET ai-service /internal/knowledge/threads/{threadId}": {
       "header": "X-Internal-Token",
-      "request": {
+      "query": {
         "workspaceId": "string",
-        "userId": "string",
-        "threadId": "string"
+        "userId": "string"
       },
       "response": "{ threadId, title, messages: [{ messageId, role: user|assistant, content, list?, citations, insufficient, model?, createdAt }] } · 404 nếu không thuộc người dùng"
     },
-    "POST ai-service /internal/knowledge/threads/rename": {
+    "PATCH ai-service /internal/knowledge/threads/{threadId}": {
       "header": "X-Internal-Token",
       "request": {
         "workspaceId": "string",
         "userId": "string",
-        "threadId": "string",
         "title": "string"
       },
       "response": "{ threadId, title }"
     },
-    "POST ai-service /internal/knowledge/threads/delete": {
+    "DELETE ai-service /internal/knowledge/threads/{threadId}": {
       "header": "X-Internal-Token",
-      "request": {
+      "query": {
         "workspaceId": "string",
-        "userId": "string",
-        "threadId": "string"
+        "userId": "string"
       },
-      "response": "{ deleted: true } · xoá mềm (deletedAt)"
+      "response": "{ deleted: true } · xoá mềm (deletedAt) · 404 nếu không thuộc người dùng"
     },
+    "_deprecated": "POST /threads/list|get|rename|delete vẫn chạy cho Core bản cũ trong lúc triển khai; bản mới dùng GET/PATCH/DELETE ở trên. /sources giữ POST vì meetingIds (tới 5000 id) quá dài cho query string.",
     "_storage": "ai.chat_threads, ai.chat_messages theo DATABASE_DESIGN.md; Core là bên kiểm quyền: khi đọc lại hội thoại, Core che nội dung tin trả lời có trích dẫn tới cuộc họp người dùng không còn được xem."
   }
 }

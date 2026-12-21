@@ -207,14 +207,36 @@
         }
       }
     },
-    "/internal/knowledge/threads/list": {
-      "post": {
+    "/internal/knowledge/threads": {
+      "get": {
         "tags": [
           "Internal - Knowledge"
         ],
-        "summary": "List Threads",
-        "operationId": "list_threads_internal_knowledge_threads_list_post",
+        "summary": "List Threads Rest",
+        "operationId": "list_threads_rest_internal_knowledge_threads_get",
         "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Workspaceid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Userid"
+            }
+          },
           {
             "name": "x-internal-token",
             "in": "header",
@@ -232,16 +254,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ThreadOwner"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -252,7 +264,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ThreadSummary"
                   },
-                  "title": "Response List Threads Internal Knowledge Threads List Post"
+                  "title": "Response List Threads Rest Internal Knowledge Threads Get"
                 }
               }
             }
@@ -270,14 +282,47 @@
         }
       }
     },
-    "/internal/knowledge/threads/get": {
-      "post": {
+    "/internal/knowledge/threads/{thread_id}": {
+      "get": {
         "tags": [
           "Internal - Knowledge"
         ],
-        "summary": "Get Thread",
-        "operationId": "get_thread_internal_knowledge_threads_get_post",
+        "summary": "Get Thread Rest",
+        "operationId": "get_thread_rest_internal_knowledge_threads__thread_id__get",
         "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Thread Id"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Workspaceid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Userid"
+            }
+          },
           {
             "name": "x-internal-token",
             "in": "header",
@@ -295,16 +340,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ThreadRef"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -327,16 +362,25 @@
             }
           }
         }
-      }
-    },
-    "/internal/knowledge/threads/rename": {
-      "post": {
+      },
+      "patch": {
         "tags": [
           "Internal - Knowledge"
         ],
-        "summary": "Rename Thread",
-        "operationId": "rename_thread_internal_knowledge_threads_rename_post",
+        "summary": "Rename Thread Rest",
+        "operationId": "rename_thread_rest_internal_knowledge_threads__thread_id__patch",
         "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Thread Id"
+            }
+          },
           {
             "name": "x-internal-token",
             "in": "header",
@@ -359,7 +403,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RenameThreadRequest"
+                "$ref": "#/components/schemas/RenameThreadBody"
               }
             }
           }
@@ -386,16 +430,47 @@
             }
           }
         }
-      }
-    },
-    "/internal/knowledge/threads/delete": {
-      "post": {
+      },
+      "delete": {
         "tags": [
           "Internal - Knowledge"
         ],
-        "summary": "Delete Thread",
-        "operationId": "delete_thread_internal_knowledge_threads_delete_post",
+        "summary": "Delete Thread Rest",
+        "operationId": "delete_thread_rest_internal_knowledge_threads__thread_id__delete",
         "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Thread Id"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Workspaceid"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Userid"
+            }
+          },
           {
             "name": "x-internal-token",
             "in": "header",
@@ -413,16 +488,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ThreadRef"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -943,57 +1008,6 @@
         ],
         "title": "AskResponse"
       },
-      "BaseResponse": {
-        "properties": {
-          "http_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Http Code",
-            "default": 200
-          },
-          "success": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Success",
-            "default": true
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MetadataResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "BaseResponse"
-      },
       "ChatMessage": {
         "properties": {
           "messageId": {
@@ -1182,193 +1196,6 @@
         ],
         "title": "CurrentMeeting",
         "description": "Cuộc họp bot đang ghi: dự án, tiêu đề, giờ, người dự, agenda, việc đang mở.\n\nCuộc họp đang diễn ra chưa có gì được lập chỉ mục, nên Core gửi kèm để bot\ntrả lời được câu hỏi về chính cuộc họp (\"đang họp dự án gì\", \"ai đang dự\")."
-      },
-      "DataResponse_List_UserBaseResponse__": {
-        "properties": {
-          "http_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Http Code",
-            "default": 200
-          },
-          "success": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Success",
-            "default": true
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MetadataResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/UserBaseResponse"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          }
-        },
-        "type": "object",
-        "title": "DataResponse[List[UserBaseResponse]]"
-      },
-      "DataResponse_TokenResponse_": {
-        "properties": {
-          "http_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Http Code",
-            "default": 200
-          },
-          "success": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Success",
-            "default": true
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MetadataResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TokenResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "DataResponse[TokenResponse]"
-      },
-      "DataResponse_UserBaseResponse_": {
-        "properties": {
-          "http_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Http Code",
-            "default": 200
-          },
-          "success": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Success",
-            "default": true
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MetadataResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserBaseResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "DataResponse[UserBaseResponse]"
       },
       "DeleteThreadResponse": {
         "properties": {
@@ -1596,192 +1423,7 @@
         ],
         "title": "LiveWindowResponse"
       },
-      "LoginRequest": {
-        "properties": {
-          "username": {
-            "type": "string",
-            "title": "Username"
-          },
-          "password": {
-            "type": "string",
-            "title": "Password"
-          }
-        },
-        "type": "object",
-        "required": [
-          "username",
-          "password"
-        ],
-        "title": "LoginRequest"
-      },
-      "MetadataResponse": {
-        "properties": {
-          "page": {
-            "type": "integer",
-            "title": "Page"
-          },
-          "page_size": {
-            "type": "integer",
-            "title": "Page Size"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "page",
-          "page_size",
-          "total"
-        ],
-        "title": "MetadataResponse"
-      },
-      "RegisterRequest": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "username": {
-            "type": "string",
-            "title": "Username"
-          },
-          "password": {
-            "type": "string",
-            "title": "Password"
-          },
-          "dob": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dob"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gender"
-          },
-          "first_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Name"
-          },
-          "last_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Name"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Address"
-          },
-          "identity_card": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card"
-          },
-          "identity_card_date": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Date"
-          },
-          "identity_card_place": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Place"
-          }
-        },
-        "type": "object",
-        "required": [
-          "email",
-          "username",
-          "password",
-          "dob",
-          "gender",
-          "first_name",
-          "last_name",
-          "full_name",
-          "phone",
-          "address",
-          "identity_card",
-          "identity_card_date",
-          "identity_card_place"
-        ],
-        "title": "RegisterRequest"
-      },
-      "RenameThreadRequest": {
+      "RenameThreadBody": {
         "properties": {
           "workspaceId": {
             "type": "string",
@@ -1795,12 +1437,6 @@
             "minLength": 1,
             "title": "Userid"
           },
-          "threadId": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Threadid"
-          },
           "title": {
             "type": "string",
             "maxLength": 1000,
@@ -1811,10 +1447,10 @@
         "required": [
           "workspaceId",
           "userId",
-          "threadId",
           "title"
         ],
-        "title": "RenameThreadRequest"
+        "title": "RenameThreadBody",
+        "description": "Thân PATCH /threads/{threadId}: threadId nằm trên đường dẫn."
       },
       "RenameThreadResponse": {
         "properties": {
@@ -1944,57 +1580,6 @@
         ],
         "title": "ThreadDetail"
       },
-      "ThreadOwner": {
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Workspaceid"
-          },
-          "userId": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Userid"
-          }
-        },
-        "type": "object",
-        "required": [
-          "workspaceId",
-          "userId"
-        ],
-        "title": "ThreadOwner"
-      },
-      "ThreadRef": {
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Workspaceid"
-          },
-          "userId": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Userid"
-          },
-          "threadId": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Threadid"
-          }
-        },
-        "type": "object",
-        "required": [
-          "workspaceId",
-          "userId",
-          "threadId"
-        ],
-        "title": "ThreadRef"
-      },
       "ThreadSummary": {
         "properties": {
           "threadId": {
@@ -2034,55 +1619,6 @@
         ],
         "title": "ThreadSummary"
       },
-      "TokenResponse": {
-        "properties": {
-          "access_token": {
-            "type": "string",
-            "title": "Access Token"
-          },
-          "expires_in": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires In",
-            "default": 604800
-          },
-          "refresh_expires_in": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refresh Expires In",
-            "default": 604800
-          },
-          "token_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token Type",
-            "default": "Bearer"
-          }
-        },
-        "type": "object",
-        "required": [
-          "access_token"
-        ],
-        "title": "TokenResponse"
-      },
       "TtsRequest": {
         "properties": {
           "text": {
@@ -2109,513 +1645,6 @@
           "text"
         ],
         "title": "TtsRequest"
-      },
-      "UserBaseResponse": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "created_at": {
-            "type": "number",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "number",
-            "title": "Updated At"
-          },
-          "sso_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sso Key"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "dob": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dob"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gender"
-          },
-          "first_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Name"
-          },
-          "last_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Name"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Address"
-          },
-          "identity_card": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card"
-          },
-          "identity_card_date": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Date"
-          },
-          "identity_card_place": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Place"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active"
-          },
-          "last_login": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Login"
-          },
-          "roles": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Roles"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "created_at",
-          "updated_at",
-          "email",
-          "roles"
-        ],
-        "title": "UserBaseResponse"
-      },
-      "UserCreateRequest": {
-        "properties": {
-          "password": {
-            "type": "string",
-            "title": "Password"
-          },
-          "dob": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dob"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gender"
-          },
-          "first_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Name"
-          },
-          "last_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Name"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Address"
-          },
-          "identity_card": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card"
-          },
-          "identity_card_date": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Date"
-          },
-          "identity_card_place": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Place"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active",
-            "default": true
-          },
-          "roles": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Roles",
-            "default": [
-              "Guest"
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "password",
-          "username",
-          "email"
-        ],
-        "title": "UserCreateRequest"
-      },
-      "UserUpdateRequest": {
-        "properties": {
-          "password": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          },
-          "dob": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dob"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gender"
-          },
-          "first_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Name"
-          },
-          "last_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Name"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "phone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phone"
-          },
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Address"
-          },
-          "identity_card": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card"
-          },
-          "identity_card_date": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Date"
-          },
-          "identity_card_place": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identity Card Place"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active",
-            "default": true
-          },
-          "roles": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roles"
-          }
-        },
-        "type": "object",
-        "title": "UserUpdateRequest"
       },
       "UtteranceRequest": {
         "properties": {

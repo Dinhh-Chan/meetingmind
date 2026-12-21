@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ReviewItemSqlRepository } from "./repositories/review-item-sql.reposito
 import { ReviewItemService } from "./services/review-item.service";
 
 @Module({
-    controllers: [ReviewItemController],
+    controllers: scaffoldCrud([ReviewItemController]),
     providers: [
         ReviewItemService,
         RepositoryProvider(Entity.REVIEW_ITEM, ReviewItemSqlRepository),

@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { WorkspaceSettingSqlRepository } from "./repositories/workspace-setting-
 import { WorkspaceSettingService } from "./services/workspace-setting.service";
 
 @Module({
-    controllers: [WorkspaceSettingController],
+    controllers: scaffoldCrud([WorkspaceSettingController]),
     providers: [
         WorkspaceSettingService,
         RepositoryProvider(Entity.WORKSPACE_SETTING, WorkspaceSettingSqlRepository),

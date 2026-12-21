@@ -138,6 +138,9 @@ services:
       # đăng nhập/đăng ký giới hạn riêng theo IP.
       GATEWAY_RATE_LIMIT: ${GATEWAY_RATE_LIMIT:-600}
       GATEWAY_AUTH_RATE_LIMIT: ${GATEWAY_AUTH_RATE_LIMIT:-20}
+      # Đếm chung trong Redis để chạy được nhiều bản gateway; bỏ trống thì đếm
+      # trong bộ nhớ. Redis lỗi thì tạm đếm trong bộ nhớ, không chặn request.
+      GATEWAY_REDIS_URL: ${GATEWAY_REDIS_URL:-redis://redis:6379}
     ports:
       - "3000:3000"
 

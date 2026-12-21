@@ -5,49 +5,40 @@ import { GATEWAY_CONFIG, GatewayConfig } from "./config";
 import { reply } from "./reply";
 import { isAuthLimited } from "./routes";
 
-type Bucket = { count: number; resetAt: number };
+import { createRateLimitStore, RateLimitStore } from "./rate-limit.store";
 
 /**
- * Giới hạn số request theo cửa sổ cố định, đếm trong bộ nhớ (một instance
- * gateway). Đăng nhập, đăng ký đếm theo IP với hạn mức thấp; còn lại đếm theo
- * người dùng khi có token (nhiều người chung IP văn phòng), không thì theo IP.
+ * Giới hạn số request theo cửa sổ cố định. Có GATEWAY_REDIS_URL thì đếm chung
+ * trong Redis (chạy được nhiều bản gateway), không thì đếm trong bộ nhớ.
+ * Đăng nhập, đăng ký đếm theo IP với hạn mức thấp; còn lại đếm theo người dùng
+ * khi có token (nhiều người chung IP văn phòng), không thì theo IP.
  */
 @Injectable()
 export class RateLimitMiddleware implements NestMiddleware, OnModuleDestroy {
-    private readonly hits = new Map<string, Bucket>();
-    private readonly sweep: NodeJS.Timeout;
+    private readonly store: RateLimitStore;
 
     constructor(
         @Inject(GATEWAY_CONFIG) private readonly config: GatewayConfig,
         private readonly jwt: JwtService,
     ) {
-        this.sweep = setInterval(() => {
-            const now = Date.now();
-            for (const [key, bucket] of this.hits) if (bucket.resetAt <= now) this.hits.delete(key);
-        }, config.rateLimit.windowMs);
-        this.sweep.unref();
+        this.store = createRateLimitStore(config.rateLimit.redisUrl, config.rateLimit.windowMs);
     }
 
-    onModuleDestroy() {
-        clearInterval(this.sweep);
+    async onModuleDestroy() {
+        await this.store.close();
     }
 
-    use(req: Request, res: Response, next: NextFunction) {
+    async use(req: Request, res: Response, next: NextFunction) {
         const { windowMs, max, authMax } = this.config.rateLimit;
         const auth = isAuthLimited(req.path);
         const key = auth ? `auth:${req.ip}` : `api:${this.userOf(req) ?? req.ip}`;
         const limit = auth ? authMax : max;
+        const bucket = await this.store.hit(key, windowMs);
         const now = Date.now();
-        let bucket = this.hits.get(key);
-        if (!bucket || bucket.resetAt <= now) {
-            bucket = { count: 0, resetAt: now + windowMs };
-            this.hits.set(key, bucket);
-        }
-        bucket.count++;
         res.setHeader("RateLimit-Limit", limit);
         res.setHeader("RateLimit-Remaining", Math.max(0, limit - bucket.count));
         if (bucket.count > limit) {
-            res.setHeader("Retry-After", Math.ceil((bucket.resetAt - now) / 1000));
+            res.setHeader("Retry-After", Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)));
             return reply(
                 res,
                 429,

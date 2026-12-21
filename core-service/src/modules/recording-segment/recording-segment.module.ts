@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { RecordingSegmentSqlRepository } from "./repositories/recording-segment-
 import { RecordingSegmentService } from "./services/recording-segment.service";
 
 @Module({
-    controllers: [RecordingSegmentController],
+    controllers: scaffoldCrud([RecordingSegmentController]),
     providers: [
         RecordingSegmentService,
         RepositoryProvider(Entity.RECORDING_SEGMENT, RecordingSegmentSqlRepository),

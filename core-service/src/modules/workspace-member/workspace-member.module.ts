@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { WorkspaceMemberSqlRepository } from "./repositories/workspace-member-sq
 import { WorkspaceMemberService } from "./services/workspace-member.service";
 
 @Module({
-    controllers: [WorkspaceMemberController],
+    controllers: scaffoldCrud([WorkspaceMemberController]),
     providers: [
         WorkspaceMemberService,
         RepositoryProvider(Entity.WORKSPACE_MEMBER, WorkspaceMemberSqlRepository),

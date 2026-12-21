@@ -164,17 +164,19 @@ export class KnowledgeAiClient {
         workspaceId: string;
         userId: string;
     }): Promise<KnowledgeThreadSummary[]> {
-        const data = await this.post<KnowledgeThreadSummary[]>(
-            "/internal/knowledge/threads/list",
-            body,
+        const data = await this.request<KnowledgeThreadSummary[]>(
+            "GET",
+            "/internal/knowledge/threads",
+            { params: body },
         );
         return Array.isArray(data) ? data.filter((t) => text(t?.threadId)) : [];
     }
 
     async getThread(body: KnowledgeThreadKey): Promise<KnowledgeThread> {
-        const data = await this.post<Partial<KnowledgeThread>>(
-            "/internal/knowledge/threads/get",
-            body,
+        const data = await this.request<Partial<KnowledgeThread>>(
+            "GET",
+            threadPath(body.threadId),
+            { params: owner(body) },
             "error-thread-not-found",
         );
         return {
@@ -187,9 +189,10 @@ export class KnowledgeAiClient {
     async renameThread(
         body: KnowledgeThreadKey & { title: string },
     ): Promise<{ threadId: string; title: string }> {
-        const data = await this.post<{ threadId?: string; title?: string }>(
-            "/internal/knowledge/threads/rename",
-            body,
+        const data = await this.request<{ threadId?: string; title?: string }>(
+            "PATCH",
+            threadPath(body.threadId),
+            { data: { ...owner(body), title: body.title } },
             "error-thread-not-found",
         );
         return {
@@ -199,28 +202,34 @@ export class KnowledgeAiClient {
     }
 
     async deleteThread(body: KnowledgeThreadKey) {
-        await this.post(
-            "/internal/knowledge/threads/delete",
-            body,
+        await this.request(
+            "DELETE",
+            threadPath(body.threadId),
+            { params: owner(body) },
             "error-thread-not-found",
         );
         return { deleted: true, threadId: body.threadId };
     }
 
-    /** Đọc dữ liệu (gửi lại vô hại): thử lại cả khi timeout hoặc 5xx. */
-    private static readonly IDEMPOTENT = new Set([
-        "/internal/knowledge/sources",
-        "/internal/knowledge/threads/list",
-        "/internal/knowledge/threads/get",
-        "/internal/knowledge/threads/delete",
-    ]);
+    /**
+     * POST chỉ đọc (gửi lại vô hại): /sources dùng POST vì danh sách meetingIds
+     * quá dài cho query string. GET, PATCH đặt cùng giá trị và DELETE vốn idempotent.
+     */
+    private static readonly IDEMPOTENT_POST = new Set(["/internal/knowledge/sources"]);
+
+    private post<T>(path: string, body: unknown, notFound?: ErrorCode): Promise<T> {
+        return this.request<T>("POST", path, { data: body }, notFound);
+    }
 
     /** `notFound`: mã lỗi trả cho người dùng khi AI báo 404 (hội thoại không thuộc họ). */
-    private async post<T>(
+    private async request<T>(
+        method: "GET" | "POST" | "PATCH" | "DELETE",
         path: string,
-        body: unknown,
+        payload: { data?: unknown; params?: Record<string, string> },
         notFound?: ErrorCode,
     ): Promise<T> {
+        const idempotent =
+            method !== "POST" || KnowledgeAiClient.IDEMPOTENT_POST.has(path);
         const { serviceUrl, internalToken, knowledgeTimeoutMs } =
             this.configService.get("ai", {
                 infer: true,
@@ -228,10 +237,14 @@ export class KnowledgeAiClient {
         try {
             const res = await this.upstreams.call(
                 AI_UPSTREAM,
-                { idempotent: KnowledgeAiClient.IDEMPOTENT.has(path) },
+                { idempotent },
                 () =>
                     lastValueFrom(
-                        this.http.post<T>(`${serviceUrl}${path}`, body, {
+                        this.http.request<T>({
+                            method,
+                            url: `${serviceUrl}${path}`,
+                            data: payload.data,
+                            params: payload.params,
                             headers: { "X-Internal-Token": internalToken },
                             timeout:
                                 knowledgeTimeoutMs || KNOWLEDGE_AI_TIMEOUT_MS,
@@ -241,7 +254,7 @@ export class KnowledgeAiClient {
             return res.data;
         } catch (err) {
             if (err instanceof UpstreamFailure) {
-                this.logger.warn(`Gọi ai-service ${path} lỗi: ${err.message}`);
+                this.logger.warn(`Gọi ai-service ${method} ${path} lỗi: ${err.message}`);
                 throw upstreamToApiError(err, "error-knowledge-unavailable");
             }
             // Lỗi nghiệp vụ (4xx) từ ai-service.
@@ -249,7 +262,7 @@ export class KnowledgeAiClient {
                 ?.status;
             if (status === 404 && notFound) throw ApiError.NotFound(notFound);
             this.logger.warn(
-                `Gọi ai-service ${path} bị từ chối: HTTP ${status ?? "?"}`,
+                `Gọi ai-service ${method} ${path} bị từ chối: HTTP ${status ?? "?"}`,
             );
             throw ApiError.ServiceUnavailable("error-knowledge-unavailable");
         }
@@ -257,3 +270,11 @@ export class KnowledgeAiClient {
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+
+const threadPath = (threadId: string) =>
+    `/internal/knowledge/threads/${encodeURIComponent(threadId)}`;
+
+const owner = (key: { workspaceId: string; userId: string }) => ({
+    workspaceId: key.workspaceId,
+    userId: key.userId,
+});

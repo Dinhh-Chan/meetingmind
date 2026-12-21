@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -36,6 +37,6 @@ import { AuthSqlRepository } from "./repository/auth-sql.repository";
         TransactionProvider(SqlTransaction),
         JwtStrategy,
     ],
-    controllers: [AuthPublicController, AuthController],
+    controllers: [AuthPublicController, ...scaffoldCrud([AuthController])],
 })
 export class AuthModule {}

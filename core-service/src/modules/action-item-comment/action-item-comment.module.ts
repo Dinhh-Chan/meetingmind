@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ActionItemCommentSqlRepository } from "./repositories/action-item-comme
 import { ActionItemCommentService } from "./services/action-item-comment.service";
 
 @Module({
-    controllers: [ActionItemCommentController],
+    controllers: scaffoldCrud([ActionItemCommentController]),
     providers: [
         ActionItemCommentService,
         RepositoryProvider(Entity.ACTION_ITEM_COMMENT, ActionItemCommentSqlRepository),

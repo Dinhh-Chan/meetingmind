@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { OneSignalModule } from "@module/one-signal/one-signal.module";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
@@ -12,6 +13,6 @@ import { NotificationSqlRepository } from "./repository/notification-sql.reposit
         NotificationService,
         RepositoryProvider(Entity.NOTIFICATION, NotificationSqlRepository),
     ],
-    controllers: [NotificationController],
+    controllers: scaffoldCrud([NotificationController]),
 })
 export class NotificationModule {}

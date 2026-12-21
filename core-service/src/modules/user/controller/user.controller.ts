@@ -1,3 +1,4 @@
+import { crudOnly } from "@config/controller/scaffold-crud";
 import { RequestAuthData } from "@common/constant/class/request-auth-data";
 import { ApiRecordResponse } from "@common/decorator/api.decorator";
 import { Authorization, ReqUser } from "@common/decorator/auth.decorator";
@@ -22,7 +23,9 @@ export class UserController extends BaseControllerFactory<User>(
         import: {
             enable: false,
         },
-        routes: {
+        // Client chỉ dùng /user/me và /user/me/password (route tự viết bên dưới);
+        // CRUD sinh sẵn tắt mặc định (xem scaffold-crud.ts).
+        routes: crudOnly({
             create: {
                 enable: true,
                 document: {
@@ -34,7 +37,7 @@ export class UserController extends BaseControllerFactory<User>(
                     response: { description: "Created User data" },
                 },
             },
-        },
+        }, []),
         dataPartition: {
             enable: true,
         },

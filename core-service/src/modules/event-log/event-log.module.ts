@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Module } from "@nestjs/common";
 import { SequelizeModule } from "@nestjs/sequelize";
 import { EventLogController } from "./controllers/event-log.controller";
@@ -11,7 +12,7 @@ import { EventLogRepositoryImpl } from "./repository/event-log.repository";
 
 @Module({
     imports: [SequelizeModule.forFeature([EventLog])],
-    controllers: [EventLogController],
+    controllers: scaffoldCrud([EventLogController]),
     providers: [
         EventLogService,
         RepositoryProvider(Entity.EVENT_LOG, EventLogRepositoryImpl),

@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { MinioModule } from "@module/minio/minio.module";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
@@ -12,7 +13,7 @@ import { MediaFileService } from "./services/media-file.service";
 
 @Module({
     imports: [MinioModule],
-    controllers: [MediaFileController, MediaFileUploadController],
+    controllers: [...scaffoldCrud([MediaFileController]), MediaFileUploadController],
     providers: [
         MediaFileService,
         MediaFileUploadService,

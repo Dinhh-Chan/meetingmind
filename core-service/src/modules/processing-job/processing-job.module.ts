@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ProcessingJobSqlRepository } from "./repositories/processing-job-sql.re
 import { ProcessingJobService } from "./services/processing-job.service";
 
 @Module({
-    controllers: [ProcessingJobController],
+    controllers: scaffoldCrud([ProcessingJobController]),
     providers: [
         ProcessingJobService,
         RepositoryProvider(Entity.PROCESSING_JOB, ProcessingJobSqlRepository),

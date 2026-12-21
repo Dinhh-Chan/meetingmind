@@ -12,9 +12,9 @@ import asyncio
 import hmac
 import logging
 import os
-from typing import Any, Callable, List, Optional
+from typing import Annotated, Any, Callable, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, status
 
 from app.schemas.sche_knowledge import (
     AnswerRequest,
@@ -22,6 +22,7 @@ from app.schemas.sche_knowledge import (
     AskRequest,
     AskResponse,
     DeleteThreadResponse,
+    RenameThreadBody,
     RenameThreadRequest,
     RenameThreadResponse,
     SourcesRequest,
@@ -123,13 +124,13 @@ async def sources(body: SourcesRequest, qa: KnowledgeQA = Depends(get_qa)) -> li
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, STORE_UNAVAILABLE) from None
 
 
-@router.post("/threads/list", response_model=List[ThreadSummary], response_model_exclude_none=True)
+@router.post("/threads/list", response_model=List[ThreadSummary], response_model_exclude_none=True, deprecated=True)
 async def list_threads(body: ThreadOwner, threads: ThreadStore = Depends(get_threads)) -> list:
     rows = await _db(threads.list_threads, body.workspaceId, body.userId)
     return [thread_summary(r) for r in rows]
 
 
-@router.post("/threads/get", response_model=ThreadDetail, response_model_exclude_none=True)
+@router.post("/threads/get", response_model=ThreadDetail, response_model_exclude_none=True, deprecated=True)
 async def get_thread(body: ThreadRef, threads: ThreadStore = Depends(get_threads)) -> dict:
     thread = await _db(threads.find, body.workspaceId, body.userId, body.threadId)
     if thread is None:
@@ -139,7 +140,7 @@ async def get_thread(body: ThreadRef, threads: ThreadStore = Depends(get_threads
     return {"threadId": thread["id"], "title": thread.get("title"), "messages": [message_view(m) for m in messages]}
 
 
-@router.post("/threads/rename", response_model=RenameThreadResponse)
+@router.post("/threads/rename", response_model=RenameThreadResponse, deprecated=True)
 async def rename_thread(body: RenameThreadRequest, threads: ThreadStore = Depends(get_threads)) -> dict:
     row = await _db(threads.rename, body.workspaceId, body.userId, body.threadId, body.title)
     if row is None:
@@ -147,8 +148,44 @@ async def rename_thread(body: RenameThreadRequest, threads: ThreadStore = Depend
     return {"threadId": row["id"], "title": row["title"]}
 
 
-@router.post("/threads/delete", response_model=DeleteThreadResponse)
+@router.post("/threads/delete", response_model=DeleteThreadResponse, deprecated=True)
 async def delete_thread(body: ThreadRef, threads: ThreadStore = Depends(get_threads)) -> dict:
     if not await _db(threads.delete, body.workspaceId, body.userId, body.threadId):
         raise _not_found()
     return {"deleted": True}
+
+
+# --- Kiểu REST cho hội thoại (Core dùng từ bản này) ------------------------
+# Đọc là GET (bên gọi biết ngay là gửi lại vô hại, có thể đặt bộ đệm), đổi tên
+# là PATCH, xoá là DELETE; threadId nằm trên đường dẫn. Các route POST ở trên
+# giữ lại cho Core bản cũ đang chạy trong lúc triển khai, đánh dấu deprecated.
+# /ask, /answer vẫn là POST (tạo tin nhắn mới); /sources vẫn POST vì danh sách
+# meetingIds (tới 5000 id) quá dài cho query string.
+
+ThreadId = Annotated[str, Path(min_length=1, max_length=200)]
+
+
+@router.get("/threads", response_model=List[ThreadSummary], response_model_exclude_none=True)
+async def list_threads_rest(owner: Annotated[ThreadOwner, Query()], threads: ThreadStore = Depends(get_threads)) -> list:
+    return await list_threads(owner, threads)
+
+
+@router.get("/threads/{thread_id}", response_model=ThreadDetail, response_model_exclude_none=True)
+async def get_thread_rest(
+    thread_id: ThreadId, owner: Annotated[ThreadOwner, Query()], threads: ThreadStore = Depends(get_threads)
+) -> dict:
+    return await get_thread(ThreadRef(**owner.model_dump(), threadId=thread_id), threads)
+
+
+@router.patch("/threads/{thread_id}", response_model=RenameThreadResponse)
+async def rename_thread_rest(
+    thread_id: ThreadId, body: RenameThreadBody, threads: ThreadStore = Depends(get_threads)
+) -> dict:
+    return await rename_thread(RenameThreadRequest(**body.model_dump(), threadId=thread_id), threads)
+
+
+@router.delete("/threads/{thread_id}", response_model=DeleteThreadResponse)
+async def delete_thread_rest(
+    thread_id: ThreadId, owner: Annotated[ThreadOwner, Query()], threads: ThreadStore = Depends(get_threads)
+) -> dict:
+    return await delete_thread(ThreadRef(**owner.model_dump(), threadId=thread_id), threads)

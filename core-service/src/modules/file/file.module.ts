@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -25,6 +26,6 @@ import { FileSqlRepository } from "./repository/file-sql.repository";
         RepositoryProvider(Entity.FILE, FileSqlRepository),
         TransactionProvider(SqlTransaction),
     ],
-    controllers: [FileController, FilePublicController],
+    controllers: scaffoldCrud([FileController, FilePublicController]),
 })
 export class FileModule {}

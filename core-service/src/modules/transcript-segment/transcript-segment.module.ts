@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { TranscriptSegmentSqlRepository } from "./repositories/transcript-segmen
 import { TranscriptSegmentService } from "./services/transcript-segment.service";
 
 @Module({
-    controllers: [TranscriptSegmentController],
+    controllers: scaffoldCrud([TranscriptSegmentController]),
     providers: [
         TranscriptSegmentService,
         RepositoryProvider(Entity.TRANSCRIPT_SEGMENT, TranscriptSegmentSqlRepository),

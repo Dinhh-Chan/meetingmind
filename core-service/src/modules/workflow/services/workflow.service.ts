@@ -76,6 +76,7 @@ import {
 } from "@module/workspace-member/common/constant";
 import { WorkspaceMemberService } from "@module/workspace-member/services/workspace-member.service";
 import { Injectable, Logger } from "@nestjs/common";
+import { Sequelize } from "sequelize-typescript";
 
 const ROLE_LABEL: Record<string, string> = {
     OWNER: "Owner",
@@ -169,6 +170,7 @@ export class WorkflowService {
         private readonly processingJobService: ProcessingJobService,
         private readonly minioService: MinioService,
         private readonly workspaceService: WorkspaceService,
+        private readonly sequelize: Sequelize,
     ) {}
 
     /* ------------------------------------------- sửa transcript, workspace, dự án */
@@ -1138,28 +1140,51 @@ export class WorkflowService {
         // Mô tả và câu gốc chỉ nằm trong đề xuất; đưa kèm vào kho hỏi đáp.
         const extra = reviewExtraOf(payload);
         if (item.type === ReviewItemType.ACTION_ITEM) {
-            const task = await this.actionItemService.create(null, {
-                workspaceId: meeting.workspaceId,
-                projectId: meeting.projectId,
-                meetingId: meeting._id,
-                reviewItemId: item._id,
-                title,
-                proposerId: meeting.createdById,
-                assigneeId: (payload.assigneeId as string) || null,
-                // Người duyệt chọn khi sửa đề xuất; không chọn thì là người bấm Duyệt.
-                approverId: (payload.approverId as string) || userId,
-                deadline: payload.deadline ? new Date(payload.deadline as string) : null,
-                deadlineRawText: payload.deadlineRawText as string,
-                // AI chỉ đọc được câu gốc ("thứ Sáu") mà người duyệt chưa chốt ngày.
-                deadlineNeedsConfirm:
-                    !payload.deadline && Boolean(payload.deadlineRawText),
-                priority: (payload.priority as ActionItemPriority) || ActionItemPriority.MEDIUM,
-                status: ActionItemStatus.TODO,
-                source: ActionItemSource.AI,
-                confidence: payload.confidence as number,
-                createdById: userId,
-            });
-            patch.actionItemId = task._id;
+            // Tạo task, đánh dấu đề xuất đã duyệt và ghi sự kiện outbox trong CÙNG
+            // một giao dịch: tiến trình chết giữa chừng thì không có task nào thiếu
+            // sự kiện đồng bộ (và ngược lại).
+            const assigneeName = await this.assigneeNameOf(
+                (payload.assigneeId as string) || null,
+            );
+            const tx = await this.sequelize.transaction();
+            let task: ActionItem;
+            let updated: unknown;
+            try {
+                task = await this.actionItemService.create(
+                    null,
+                    {
+                        workspaceId: meeting.workspaceId,
+                        projectId: meeting.projectId,
+                        meetingId: meeting._id,
+                        reviewItemId: item._id,
+                        title,
+                        proposerId: meeting.createdById,
+                        assigneeId: (payload.assigneeId as string) || null,
+                        // Người duyệt chọn khi sửa đề xuất; không chọn thì là người bấm Duyệt.
+                        approverId: (payload.approverId as string) || userId,
+                        deadline: payload.deadline ? new Date(payload.deadline as string) : null,
+                        deadlineRawText: payload.deadlineRawText as string,
+                        // AI chỉ đọc được câu gốc ("thứ Sáu") mà người duyệt chưa chốt ngày.
+                        deadlineNeedsConfirm:
+                            !payload.deadline && Boolean(payload.deadlineRawText),
+                        priority: (payload.priority as ActionItemPriority) || ActionItemPriority.MEDIUM,
+                        status: ActionItemStatus.TODO,
+                        source: ActionItemSource.AI,
+                        confidence: payload.confidence as number,
+                        createdById: userId,
+                    },
+                    { transaction: tx } as never,
+                );
+                patch.actionItemId = task._id;
+                await this.requestTaskSync(task, meeting, payload, { assigneeName, transaction: tx });
+                updated = await this.reviewItemService.updateById(null, item._id, patch as never, {
+                    transaction: tx,
+                } as never);
+                await tx.commit();
+            } catch (err) {
+                await tx.rollback();
+                throw err;
+            }
             await this.activityLogService.record({
                 workspaceId: meeting.workspaceId,
                 actorId: userId,
@@ -1168,10 +1193,10 @@ export class WorkflowService {
                 meetingId: meeting._id,
                 projectId: meeting.projectId,
             });
-            await this.requestTaskSync(task, meeting, payload);
             await this.indexQuietly(`công việc ${task._id}`, () =>
                 this.knowledgeIndexService.indexActionItem(meeting, task, extra),
             );
+            return updated;
         } else if (item.type === ReviewItemType.DECISION) {
             const decision = await this.decisionService.create(null, {
                 workspaceId: meeting.workspaceId,
@@ -1735,16 +1760,10 @@ export class WorkflowService {
         task: { _id: string; title: string; assigneeId?: string | null; deadline?: Date | null; deadlineRawText?: string; priority: string },
         meeting: Meeting,
         payload: Record<string, unknown>,
+        options: { assigneeName?: string; transaction?: unknown } = {},
     ) {
-        let assigneeName: string | undefined;
-        if (task.assigneeId) {
-            const [assignee] = await this.userService.getMany(
-                null,
-                { _id: task.assigneeId },
-                { enableDataPartition: false } as any,
-            );
-            assigneeName = assignee?.fullname || assignee?.username;
-        }
+        const assigneeName =
+            options.assigneeName ?? (await this.assigneeNameOf(task.assigneeId || null));
         const body: TaskSyncRequestedPayload = {
             actionItemId: task._id,
             meetingId: meeting._id,
@@ -1766,7 +1785,18 @@ export class WorkflowService {
             eventType: EventType.TASK_SYNC_REQUESTED,
             workspaceId: meeting.workspaceId,
             payload: body,
+            transaction: options.transaction,
         });
+    }
+
+    private async assigneeNameOf(assigneeId: string | null): Promise<string | undefined> {
+        if (!assigneeId) return undefined;
+        const [assignee] = await this.userService.getMany(
+            null,
+            { _id: assigneeId },
+            { enableDataPartition: false } as any,
+        );
+        return assignee?.fullname || assignee?.username;
     }
 
     /**

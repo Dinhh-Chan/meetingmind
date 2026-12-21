@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { BotSessionSqlRepository } from "./repositories/bot-session-sql.reposito
 import { BotSessionService } from "./services/bot-session.service";
 
 @Module({
-    controllers: [BotSessionController],
+    controllers: scaffoldCrud([BotSessionController]),
     providers: [
         BotSessionService,
         RepositoryProvider(Entity.BOT_SESSION, BotSessionSqlRepository),

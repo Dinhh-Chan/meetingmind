@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { TranscriptVersionSqlRepository } from "./repositories/transcript-versio
 import { TranscriptVersionService } from "./services/transcript-version.service";
 
 @Module({
-    controllers: [TranscriptVersionController],
+    controllers: scaffoldCrud([TranscriptVersionController]),
     providers: [
         TranscriptVersionService,
         RepositoryProvider(Entity.TRANSCRIPT_VERSION, TranscriptVersionSqlRepository),

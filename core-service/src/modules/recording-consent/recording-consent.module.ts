@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { RecordingConsentSqlRepository } from "./repositories/recording-consent-
 import { RecordingConsentService } from "./services/recording-consent.service";
 
 @Module({
-    controllers: [RecordingConsentController],
+    controllers: scaffoldCrud([RecordingConsentController]),
     providers: [
         RecordingConsentService,
         RepositoryProvider(Entity.RECORDING_CONSENT, RecordingConsentSqlRepository),

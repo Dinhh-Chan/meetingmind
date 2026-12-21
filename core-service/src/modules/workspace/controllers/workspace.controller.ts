@@ -1,3 +1,4 @@
+import { crudOnly } from "@config/controller/scaffold-crud";
 import { BaseControllerFactory } from "@config/controller/base-controller-factory";
 import { Permission } from "@module/permission/common/constant";
 import { SystemRole } from "@module/user/common/constant";
@@ -18,7 +19,8 @@ export class WorkspaceController extends BaseControllerFactory<Workspace>(
     UpdateWorkspaceDto,
     {
         import: { enable: false },
-        routes: {
+        // Client chỉ gọi POST /workspace; các route CRUD khác tắt (xem scaffold-crud.ts).
+        routes: crudOnly({
             // Tạo workspace là điểm khởi đầu: lúc này người dùng chưa thuộc
             // workspace nào nên không thể xét quyền theo vai trò. Mở cho mọi
             // tài khoản đã đăng nhập; người tạo tự động thành OWNER.
@@ -35,7 +37,7 @@ export class WorkspaceController extends BaseControllerFactory<Workspace>(
             updateByIds: { permission: Permission.WORKSPACE_SETTINGS_UPDATE },
             deleteById: { permission: Permission.WORKSPACE_DELETE },
             deleteByIds: { permission: Permission.WORKSPACE_DELETE },
-        },
+        }, ["create"]),
     },
 ) {
     constructor(private readonly workspaceService: WorkspaceService) {

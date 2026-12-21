@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { UploadSessionSqlRepository } from "./repositories/upload-session-sql.re
 import { UploadSessionService } from "./services/upload-session.service";
 
 @Module({
-    controllers: [UploadSessionController],
+    controllers: scaffoldCrud([UploadSessionController]),
     providers: [
         UploadSessionService,
         RepositoryProvider(Entity.UPLOAD_SESSION, UploadSessionSqlRepository),

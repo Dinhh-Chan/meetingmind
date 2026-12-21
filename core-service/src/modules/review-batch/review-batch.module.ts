@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ReviewBatchSqlRepository } from "./repositories/review-batch-sql.reposi
 import { ReviewBatchService } from "./services/review-batch.service";
 
 @Module({
-    controllers: [ReviewBatchController],
+    controllers: scaffoldCrud([ReviewBatchController]),
     providers: [
         ReviewBatchService,
         RepositoryProvider(Entity.REVIEW_BATCH, ReviewBatchSqlRepository),

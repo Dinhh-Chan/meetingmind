@@ -20,6 +20,8 @@ export interface GatewayConfig {
         max: number;
         /** Đăng nhập, đăng ký: chặt hơn để chống dò mật khẩu. */
         authMax: number;
+        /** Có thì đếm chung trong Redis (nhiều bản gateway); không thì đếm trong bộ nhớ. */
+        redisUrl?: string;
     };
     /** Proxy đứng trước (nginx, Next.js) được tin để lấy IP thật từ X-Forwarded-For. */
     trustProxy: string;
@@ -48,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
             windowMs: num(env.GATEWAY_RATE_WINDOW_MS, 60_000),
             max: num(env.GATEWAY_RATE_LIMIT, 600),
             authMax: num(env.GATEWAY_AUTH_RATE_LIMIT, 20),
+            redisUrl: env.GATEWAY_REDIS_URL || undefined,
         },
         trustProxy: env.GATEWAY_TRUST_PROXY ?? "loopback, linklocal, uniquelocal",
     };

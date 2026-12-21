@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ProcessedMessageSqlRepository } from "./repositories/processed-message-
 import { ProcessedMessageService } from "./services/processed-message.service";
 
 @Module({
-    controllers: [ProcessedMessageController],
+    controllers: scaffoldCrud([ProcessedMessageController]),
     providers: [
         ProcessedMessageService,
         RepositoryProvider(Entity.PROCESSED_MESSAGE, ProcessedMessageSqlRepository),

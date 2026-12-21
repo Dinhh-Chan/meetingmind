@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { SpeakerAliasSqlRepository } from "./repositories/speaker-alias-sql.repo
 import { SpeakerAliasService } from "./services/speaker-alias.service";
 
 @Module({
-    controllers: [SpeakerAliasController],
+    controllers: scaffoldCrud([SpeakerAliasController]),
     providers: [
         SpeakerAliasService,
         RepositoryProvider(Entity.SPEAKER_ALIAS, SpeakerAliasSqlRepository),

@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { DecisionCitationSqlRepository } from "./repositories/decision-citation-
 import { DecisionCitationService } from "./services/decision-citation.service";
 
 @Module({
-    controllers: [DecisionCitationController],
+    controllers: scaffoldCrud([DecisionCitationController]),
     providers: [
         DecisionCitationService,
         RepositoryProvider(Entity.DECISION_CITATION, DecisionCitationSqlRepository),

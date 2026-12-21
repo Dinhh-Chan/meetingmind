@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -15,7 +16,7 @@ import { RiskFlagService } from "./services/risk-flag.service";
 
 @Module({
     imports: [ActionItemModule, TaskDependencyModule, UserModule, WorkspaceModule],
-    controllers: [RiskFlagController, RiskController],
+    controllers: [...scaffoldCrud([RiskFlagController]), RiskController],
     providers: [
         RiskFlagService,
         RiskDetectorService,

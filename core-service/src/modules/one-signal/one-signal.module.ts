@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { QueueName } from "@common/constant";
 import { AuthSqlRepository } from "@module/auth/repository/auth-sql.repository";
 import { OneSignalProcessor } from "@module/one-signal/provider/one-signal.process";
@@ -39,7 +40,7 @@ import { OneSignalUserSqlRepository } from "./repository/one-signal-user-sql.rep
         RepositoryProvider(Entity.USER_TOPIC, UserTopicSqlRepository),
         RepositoryProvider(Entity.AUTH, AuthSqlRepository),
     ],
-    controllers: [OneSignalController],
+    controllers: scaffoldCrud([OneSignalController]),
     exports: [OneSignalService],
 })
 export class OneSignalModule {}

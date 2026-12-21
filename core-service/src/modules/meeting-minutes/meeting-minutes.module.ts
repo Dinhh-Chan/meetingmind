@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { MeetingMinutesSqlRepository } from "./repositories/meeting-minutes-sql.
 import { MeetingMinutesService } from "./services/meeting-minutes.service";
 
 @Module({
-    controllers: [MeetingMinutesController],
+    controllers: scaffoldCrud([MeetingMinutesController]),
     providers: [
         MeetingMinutesService,
         RepositoryProvider(Entity.MEETING_MINUTES, MeetingMinutesSqlRepository),

@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { QueueName } from "@common/constant";
 import { Entity } from "@module/repository";
 import {
@@ -32,6 +33,6 @@ import { AuditLogSqlRepository } from "./repository/audit-log-sql.repository";
         TransactionProvider(SqlTransaction),
     ],
     exports: [RepositoryProviderName(Entity.AUDIT_LOG), BullModule],
-    controllers: [AuditLogController],
+    controllers: scaffoldCrud([AuditLogController]),
 })
 export class AuditLogModule {}

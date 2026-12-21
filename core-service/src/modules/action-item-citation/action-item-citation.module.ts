@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ActionItemCitationSqlRepository } from "./repositories/action-item-cita
 import { ActionItemCitationService } from "./services/action-item-citation.service";
 
 @Module({
-    controllers: [ActionItemCitationController],
+    controllers: scaffoldCrud([ActionItemCitationController]),
     providers: [
         ActionItemCitationService,
         RepositoryProvider(Entity.ACTION_ITEM_CITATION, ActionItemCitationSqlRepository),

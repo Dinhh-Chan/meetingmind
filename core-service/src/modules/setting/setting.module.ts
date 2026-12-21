@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -16,7 +17,7 @@ import { SettingService } from "./setting.service";
         RepositoryProvider(Entity.SETTING, SettingSqlRepository),
         TransactionProvider(SqlTransaction),
     ],
-    controllers: [SettingController],
+    controllers: scaffoldCrud([SettingController]),
     exports: [SettingService],
 })
 export class SettingModule {}

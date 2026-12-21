@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { ActionItemHistorySqlRepository } from "./repositories/action-item-histo
 import { ActionItemHistoryService } from "./services/action-item-history.service";
 
 @Module({
-    controllers: [ActionItemHistoryController],
+    controllers: scaffoldCrud([ActionItemHistoryController]),
     providers: [
         ActionItemHistoryService,
         RepositoryProvider(Entity.ACTION_ITEM_HISTORY, ActionItemHistorySqlRepository),

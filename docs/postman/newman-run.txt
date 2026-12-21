@@ -4,128 +4,130 @@ MeetingMind - kiểm thử API qua gateway
 
 ❏ 1. Gateway
 ↳ Health của gateway và các service
-  GET http://localhost:3100/health [200 OK, 325B, 51ms]
+  GET http://127.0.0.1:3100/health [200 OK, 325B, 37ms]
   ✓  HTTP 200
   ✓  core khoẻ
 
 ↳ Thiếu token → 401 tại gateway
-  GET http://localhost:3100/me/workspaces [401 Unauthorized, 412B, 11ms]
+  GET http://127.0.0.1:3100/me/workspaces [401 Unauthorized, 412B, 6ms]
   ✓  HTTP 401
   ✓  mã lỗi error-unauthorized
 
 ↳ Kênh nội bộ bị chặn → 404
-  GET http://localhost:3100/microservice/client [404 Not Found, 405B, 3ms]
+  GET http://127.0.0.1:3100/microservice/client [404 Not Found, 405B, 5ms]
   ✓  HTTP 404
 
 ❏ 2. Đăng nhập
 ↳ Sai mật khẩu → 4xx
-  POST http://localhost:3100/auth/login [401 Unauthorized, 888B, 127ms]
+  POST http://127.0.0.1:3100/auth/login [401 Unauthorized, 888B, 111ms]
   ✓  bị từ chối 4xx
 
 ↳ Quản trị viên (Owner) đăng nhập
-  POST http://localhost:3100/auth/login [200 OK, 1.41kB, 141ms]
+  POST http://127.0.0.1:3100/auth/login [200 OK, 1.41kB, 134ms]
   ✓  HTTP 200
   ✓  có accessToken
 
 ↳ Thành viên đăng nhập
-  POST http://localhost:3100/auth/login [200 OK, 1.4kB, 144ms]
+  POST http://127.0.0.1:3100/auth/login [200 OK, 1.4kB, 148ms]
   ✓  HTTP 200
 
 ❏ 3. Core - nghiệp vụ cuộc họp
 ↳ Workspace của tôi
-  GET http://localhost:3100/me/workspaces [200 OK, 744B, 27ms]
+  GET http://127.0.0.1:3100/me/workspaces [200 OK, 744B, 14ms]
   ✓  HTTP 200
   ✓  có workspace demo
 
 ↳ Danh sách cuộc họp
-  GET http://localhost:3100/me/meetings?workspaceId=de0001000000000000000001 [200 OK, 7.33kB, 76ms]
+  GET http://127.0.0.1:3100/me/meetings?workspaceId=de0001000000000000000001 [200 OK, 7.33kB, 93ms]
   ✓  HTTP 200
   ✓  có cuộc họp chờ duyệt đề xuất
 
 ↳ Tạo cuộc họp thiếu tiêu đề → 400
-  POST http://localhost:3100/workflow/meetings [400 Bad Request, 1.37kB, 10ms]
+  POST http://127.0.0.1:3100/workflow/meetings [400 Bad Request, 1.37kB, 13ms]
   ✓  HTTP 400
 
 ↳ Tạo cuộc họp
-  POST http://localhost:3100/workflow/meetings [200 OK, 939B, 20ms]
+  POST http://127.0.0.1:3100/workflow/meetings [200 OK, 939B, 26ms]
   ✓  tạo thành công 2xx
 
 ↳ Nội dung cuộc họp: lấy đề xuất task
-  GET http://localhost:3100/workflow/meetings/de0006000000000000000004/content [200 OK, 10.75kB, 34ms]
+  GET http://127.0.0.1:3100/workflow/meetings/de0006000000000000000004/content [200 OK, 10.75kB, 38ms]
   ✓  HTTP 200
   ✓  có đề xuất task đang chờ
 
 ↳ Duyệt đề xuất thiếu hạn chót → 400 (quy tắc nghiệp vụ)
-  POST http://localhost:3100/workflow/review-items/de000f000000000000000001/approve [400 Bad Request, 946B, 11ms]
+  POST http://127.0.0.1:3100/workflow/review-items/de000f000000000000000001/approve [400 Bad Request, 946B, 19ms]
   ✓  HTTP 400
   ✓  mã lỗi error-review-deadline-required
 
 ↳ Duyệt đề xuất hạn trong quá khứ → 400
   ┌
+  │ `Using "atob" is deprecated. Use "require('atob')" ins
+  │ tead.`
   └
-  POST http://localhost:3100/workflow/review-items/de000f000000000000000001/approve [400 Bad Request, 1.02kB, 12ms]
+  POST http://127.0.0.1:3100/workflow/review-items/de000f000000000000000001/approve [400 Bad Request, 1.02kB, 19ms]
   ✓  bị từ chối 400
 
 ↳ Duyệt đề xuất hợp lệ → task + đồng bộ
-  POST http://localhost:3100/workflow/review-items/de000f000000000000000001/approve [200 OK, 1.46kB, 51ms]
+  POST http://127.0.0.1:3100/workflow/review-items/de000f000000000000000001/approve [200 OK, 1.46kB, 49ms]
   ✓  HTTP 200
   ✓  đề xuất đã duyệt
 
 ↳ Thành viên duyệt biên bản → 403
-  POST http://localhost:3100/workflow/meetings/de0006000000000000000004/minutes/approve [403 Forbidden, 1.12kB, 30ms]
+  POST http://127.0.0.1:3100/workflow/meetings/de0006000000000000000004/minutes/approve [403 Forbidden, 1.12kB, 18ms]
   ✓  HTTP 403
 
 ↳ Hỏi đáp câu rỗng → 400
-  POST http://localhost:3100/workflow/knowledge/ask [400 Bad Request, 1.08kB, 22ms]
+  POST http://127.0.0.1:3100/workflow/knowledge/ask [400 Bad Request, 1.08kB, 15ms]
   ✓  HTTP 400
   ✓  mã lỗi error-question-empty
 
 ↳ Nguồn tri thức (core gọi ai-service)
-  GET http://localhost:3100/workflow/knowledge/sources?workspaceId=de0001000000000000000001 [200 OK, 411B, 76ms]
+  GET http://127.0.0.1:3100/workflow/knowledge/sources?workspaceId=de0001000000000000000001 [200 OK, 411B, 64ms]
   ✓  HTTP 200
 
 ❏ 4. Integration - theo dõi đồng bộ
 ↳ Thiếu workspaceId → 400
-  GET http://localhost:3100/integration/sync-jobs [400 Bad Request, 1.12kB, 7ms]
+  GET http://127.0.0.1:3100/integration/sync-jobs [400 Bad Request, 1.12kB, 9ms]
   ✓  HTTP 400
   ✓  mã lỗi error-workspace-required
 
 ↳ Thành viên xem đồng bộ → 403
-  GET http://localhost:3100/integration/sync-jobs?workspaceId=de0001000000000000000001 [403 Forbidden, 1.16kB, 15ms]
+  GET http://127.0.0.1:3100/integration/sync-jobs?workspaceId=de0001000000000000000001 [403 Forbidden, 1.16kB, 20ms]
   ✓  HTTP 403
   ✓  mã lỗi error-workspace-forbidden
 
 ↳ Danh sách đồng bộ (đợi job vừa duyệt)
-  GET http://localhost:3100/integration/sync-jobs?workspaceId=de0001000000000000000001 [200 OK, 1.12kB, 15ms]
+  GET http://127.0.0.1:3100/integration/sync-jobs?workspaceId=de0001000000000000000001 [200 OK, 3.56kB, 21ms]
   ✓  HTTP 200
   ✓  có job đồng bộ
 
 ↳ Thử lại job đã thành công → 409 (quy tắc nghiệp vụ)
-  POST http://localhost:3100/integration/sync-jobs/6b27f82bef65feabd8f19e9f/retry [409 Conflict, 1.05kB, 23ms]
+  POST http://127.0.0.1:3100/integration/sync-jobs/6b28a12f450c710c07a2cec8/retry [409 Conflict, 1.05kB, 12ms]
   ✓  HTTP 409
   ✓  mã lỗi error-sync-job-not-retryable
 
 ↳ Thử lại job không tồn tại → 404
-  POST http://localhost:3100/integration/sync-jobs/000000000000000000000000/retry [404 Not Found, 1.11kB, 25ms]
+  POST http://127.0.0.1:3100/integration/sync-jobs/000000000000000000000000/retry [404 Not Found, 1.11kB, 11ms]
   ✓  HTTP 404
   ✓  mã lỗi error-sync-job-not-found
 
 ↳ Hàng đợi lỗi: sai khoá vận hành → 403
-  GET http://localhost:3100/integration/dead-letters [403 Forbidden, 1.15kB, 8ms]
+  GET http://127.0.0.1:3100/integration/dead-letters [403 Forbidden, 1.15kB, 8ms]
   ✓  HTTP 403
 
 ↳ Hàng đợi lỗi: số tin
-  GET http://localhost:3100/integration/dead-letters [200 OK, 631B, 6ms]
+  GET http://127.0.0.1:3100/integration/dead-letters [200 OK, 631B, 10ms]
   ✓  HTTP 200
   ✓  có 2 hàng đợi
 
 ❏ 5. AI service (nội bộ)
 ↳ Health ai-service
-  GET http://localhost:8000/health [200 OK, 197B, 13ms]
+  GET http://localhost:8000/health [200 OK, 197B, 14ms]
   ✓  HTTP 200
 
 ↳ Gọi API nội bộ không có X-Internal-Token → 4xx
-  POST http://localhost:8000/internal/knowledge/sources [401 Unauthorized, 168B, 8ms]
+  POST http://localhost:8000/internal/knowledge/sources [401 Unauthorized, 168B, 5ms]
   ✓  bị từ chối 4xx
 
 ┌─────────────────────────┬───────────────────┬──────────────────┐
@@ -141,9 +143,9 @@ MeetingMind - kiểm thử API qua gateway
 ├─────────────────────────┼───────────────────┼──────────────────┤
 │              assertions │                41 │                0 │
 ├─────────────────────────┴───────────────────┴──────────────────┤
-│ total run duration: 9.8s                                       │
+│ total run duration: 4.4s                                       │
 ├────────────────────────────────────────────────────────────────┤
-│ total data received: 30.32kB (approx)                          │
+│ total data received: 32.76kB (approx)                          │
 ├────────────────────────────────────────────────────────────────┤
-│ average response time: 37ms [min: 3ms, max: 144ms, s.d.: 41ms] │
+│ average response time: 35ms [min: 5ms, max: 148ms, s.d.: 40ms] │
 └────────────────────────────────────────────────────────────────┘

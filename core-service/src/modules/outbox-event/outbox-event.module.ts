@@ -1,3 +1,4 @@
+import { scaffoldCrud } from "@config/controller/scaffold-crud";
 import { Entity } from "@module/repository";
 import { RepositoryProvider } from "@module/repository/common/repository";
 import { TransactionProvider } from "@module/repository/common/transaction";
@@ -8,7 +9,7 @@ import { OutboxEventSqlRepository } from "./repositories/outbox-event-sql.reposi
 import { OutboxEventService } from "./services/outbox-event.service";
 
 @Module({
-    controllers: [OutboxEventController],
+    controllers: scaffoldCrud([OutboxEventController]),
     providers: [
         OutboxEventService,
         RepositoryProvider(Entity.OUTBOX_EVENT, OutboxEventSqlRepository),
