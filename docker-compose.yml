@@ -98,10 +98,11 @@ services:
       retries: 10
 
   minio:
-    # quay.io/minio/minio và Docker Hub minio/minio đã ngừng phát ảnh công khai;
-    # dùng bản đóng gói của Chainguard (cùng lệnh `minio server`). Máy đã có ảnh cũ
-    # có thể giữ nguyên bằng MINIO_IMAGE trong .env.
-    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    # Mặc định giữ ảnh cũ mà các máy chủ đã tải sẵn: ảnh Chainguard chạy bằng user
+    # nonroot nên không ghi được vào volume dữ liệu cũ (thuộc root).
+    # quay.io và Docker Hub đã ngừng phát ảnh MinIO công khai, nên máy MỚI (chưa có
+    # ảnh, volume trống) đặt trong .env: MINIO_IMAGE=cgr.dev/chainguard/minio:latest
+    image: ${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:

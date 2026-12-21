@@ -8,6 +8,8 @@ Số liệu gốc từng yêu cầu nằm trong `results/*.json`.
 ```bash
 # 1. Dựng hệ thống kèm Telegram giả (không gửi tin thật, tắt Trello)
 export COMPOSE_FILE=docker-compose.yml:docs/fault-tests/docker-compose.test.yml
+# Máy chưa có ảnh MinIO cũ (quay.io đã ngừng phát công khai):
+export MINIO_IMAGE=cgr.dev/chainguard/minio:latest
 docker compose up -d --build
 docker compose exec -e SEED_DEMO=1 core-service node scripts/seed-demo.js
 
