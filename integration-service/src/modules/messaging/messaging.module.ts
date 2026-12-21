@@ -1,3 +1,4 @@
+import { DeadLetterService } from "./services/dead-letter.service";
 import { ProcessedMessageModule } from "@module/processed-message/processed-message.module";
 import { Global, Module } from "@nestjs/common";
 import { MessageDedupService } from "./services/message-dedup.service";
@@ -9,7 +10,7 @@ import { MessageDedupService } from "./services/message-dedup.service";
 @Global()
 @Module({
     imports: [ProcessedMessageModule],
-    providers: [MessageDedupService],
-    exports: [MessageDedupService],
+    providers: [MessageDedupService, DeadLetterService],
+    exports: [MessageDedupService, DeadLetterService],
 })
 export class MessagingModule {}

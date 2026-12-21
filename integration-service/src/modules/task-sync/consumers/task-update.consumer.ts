@@ -6,16 +6,16 @@ import {
     MEETINGMIND_EXCHANGE,
     TaskUpdatedPayload,
 } from "@module/messaging/common/constant";
+import { DeadLetterService, RawMessage } from "@module/messaging/services/dead-letter.service";
 import { MessageDedupService } from "@module/messaging/services/message-dedup.service";
 import { Injectable, Logger } from "@nestjs/common";
 import { TrelloTwoWayService } from "../services/trello-two-way.service";
 
+const QUEUE = `${INTEGRATION_JOBS_QUEUE}.task-update`;
 const CONSUMER = "integration.task-update";
 
 /** Chờ một nhịp trước khi trả tin về queue (lỗi DB/RabbitMQ chập chờn). */
-const RETRY_DELAY_MS = 5000;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Task đã đẩy ra Trello vừa được sửa trong MeetingMind: sửa thẻ cho khớp. */
 @Injectable()
@@ -25,16 +25,17 @@ export class TaskUpdateConsumer {
     constructor(
         private readonly twoWay: TrelloTwoWayService,
         private readonly dedup: MessageDedupService,
+        private readonly deadLetters: DeadLetterService,
     ) {}
 
     @RabbitSubscribe({
         exchange: MEETINGMIND_EXCHANGE,
         routingKey: EventType.TASK_UPDATED,
         // Trùng tham số Core tự dựng sẵn (DOWNSTREAM_QUEUES), lệch là PRECONDITION_FAILED.
-        queue: `${INTEGRATION_JOBS_QUEUE}.task-update`,
+        queue: QUEUE,
         queueOptions: { durable: true },
     })
-    async onTaskUpdated(envelope: EventEnvelope<TaskUpdatedPayload>) {
+    async onTaskUpdated(envelope: EventEnvelope<TaskUpdatedPayload>, raw?: RawMessage) {
         const payload = envelope?.payload;
         if (!envelope?.eventId || !payload?.actionItemId || !payload?.task) {
             this.logger.error(
@@ -54,8 +55,8 @@ export class TaskUpdateConsumer {
             await this.dedup
                 .release(envelope.eventId, CONSUMER)
                 .catch(() => undefined);
-            await sleep(RETRY_DELAY_MS);
-            throw err;
+            // Thử lại có giới hạn, quá số lần thì vào hàng đợi lỗi (không requeue vô hạn).
+            await this.deadLetters.handleFailure(QUEUE, envelope, raw, err?.message || String(err));
         }
     }
 }

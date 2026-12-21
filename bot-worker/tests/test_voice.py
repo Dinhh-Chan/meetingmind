@@ -360,3 +360,55 @@ def test_chi_nghe_lai_khi_khong_thay_loi_goi():
         assert await a.check_wake(b"", "chuyện khác") == "chuyện khác"
 
     asyncio.run(run())
+
+
+def test_voice_client_retries_when_ai_service_refuses_connection(monkeypatch):
+    """ai-service đang khởi động lại (từ chối kết nối): thử lại rồi thành công."""
+    import urllib.error
+
+    from app import voice as voice_mod
+
+    calls = {"n": 0}
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"ok"
+
+    def fake_urlopen(req, timeout):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+        return Answer()
+
+    monkeypatch.setattr(voice_mod.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(voice_mod, "RETRY_DELAYS_S", (0, 0))
+    client = voice_mod.VoiceClient(base_url="http://ai", token="t")
+    assert client._post("/x", {}) == b"ok"
+    assert calls["n"] == 3
+
+
+def test_voice_client_does_not_retry_timeout(monkeypatch):
+    """Quá giờ chờ thì không thử lại (câu sau đã tới)."""
+    import socket
+
+    from app import voice as voice_mod
+
+    calls = {"n": 0}
+
+    def fake_urlopen(req, timeout):
+        calls["n"] += 1
+        raise socket.timeout("timed out")
+
+    monkeypatch.setattr(voice_mod.urllib.request, "urlopen", fake_urlopen)
+    client = voice_mod.VoiceClient(base_url="http://ai", token="t")
+    try:
+        client._post("/x", {})
+    except OSError:
+        pass
+    assert calls["n"] == 1

@@ -25,3 +25,15 @@ export const isPublic = (method: string, path: string) =>
 export const isInternal = (path: string) => INTERNAL_PREFIXES.some((p) => p.test(path));
 
 export const isAuthLimited = (path: string) => AUTH_LIMITED.test(path);
+
+export type Upstream = "core" | "integration";
+
+/**
+ * Chọn service phía sau theo tiền tố đường dẫn. `/integration/...` đi tới
+ * integration-service (bỏ tiền tố), còn lại tới core-service.
+ */
+export function resolveUpstream(path: string): { upstream: Upstream; path: string } {
+    const m = /^\/integration(\/.*|$)/.exec(path);
+    if (m) return { upstream: "integration", path: m[1] || "/" };
+    return { upstream: "core", path };
+}

@@ -1,0 +1,77 @@
+# Chạy kiểm thử tự động mỗi lần push hoặc mở pull request.
+#
+# Chạy trên máy ảo của GitHub (ubuntu-latest), không dùng runner tự host của máy
+# chủ: repo công khai, PR từ fork không được chạy mã trên máy chủ. Không cần
+# secret nào: test dùng service giả, không gọi mạng thật.
+name: Kiểm thử
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, core-service, integration-service]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.service }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Kiểm tra kiểu (TypeScript)
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Unit test
+        run: npx jest --ci --forceExit
+
+  python:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: ai-service
+            install: pip install -r requirements.txt -r requirements-local.txt
+          - service: bot-worker
+            install: pip install aio-pika==9.5.5 minio==7.2.15 pytest==8.3.5 playwright==1.64.1
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - if: matrix.service == 'ai-service'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends unixodbc-dev tesseract-ocr tesseract-ocr-vie poppler-utils
+      - run: ${{ matrix.install }}
+      - name: Unit test
+        run: python -m pytest -q
+
+  compose:
+    name: docker-compose hợp lệ
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet

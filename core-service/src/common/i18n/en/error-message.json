@@ -87,5 +87,7 @@
     "error-member-disabled": "This member is disabled; re-enable them in the member list",
     "error-invitation-not-found": "The invitation is no longer valid",
     "error-workspace-not-found": "Workspace not found",
-    "error-workspace-name-mismatch": "The workspace name does not match"
+    "error-workspace-name-mismatch": "The workspace name does not match",
+    "error-ai-timeout": "AI service took too long to respond, try again later",
+    "error-ai-unavailable": "AI service is temporarily unavailable, try again later"
 }

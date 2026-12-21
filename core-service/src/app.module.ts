@@ -47,6 +47,7 @@ import { IncrementModule } from "@module/increment/increment.module";
 import { RedisModule } from "@module/redis/redis.module";
 import { SsoModule } from "@module/sso/sso.module";
 import { Module } from "@nestjs/common";
+import { ResilienceModule } from "@common/resilience/resilience.module";
 import { AppController } from "./app.controller";
 import { AuthModule } from "./modules/auth/auth.module";
 import { CommonProviderModule } from "./modules/common-provider/common-provider.module";
@@ -67,6 +68,7 @@ import { WebSocketModule } from "./modules/websocket/websocket.module";
 
 @Module({
     imports: [
+        ResilienceModule,
         ...DefaultModules,
         PermissionModule,
         MeModule,

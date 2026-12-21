@@ -1,0 +1,74 @@
+openapi: 3.0.3
+info:
+  title: MeetingMind API Gateway
+  version: "1.0"
+  description: |
+    Cổng vào duy nhất của hệ thống. Gateway chỉ định tuyến và áp chính sách,
+    không chứa luật nghiệp vụ:
+    - Kiểm tra access token (JWT HS256) trừ các route công khai (/auth/login, /auth/register...).
+    - Giới hạn tần suất: 600 request/phút/người, đăng nhập 20 lần/phút/IP (429 + Retry-After).
+    - Chặn kênh nội bộ /microservice/*, /internal/* (404).
+    - Định tuyến: /integration/* → integration-service (bỏ tiền tố), còn lại → core-service.
+    - Timeout tới service phía sau (GATEWAY_UPSTREAM_TIMEOUT_MS) → 504; không kết nối được → 503.
+    - GET/HEAD/OPTIONS được thử lại tối đa GATEWAY_RETRIES lần khi service từ chối kết nối.
+    Chi tiết API nghiệp vụ: core-service.json, integration-service.json.
+servers:
+  - url: http://localhost:3000
+paths:
+  /health:
+    get:
+      summary: Sức khoẻ gateway và các service phía sau
+      responses:
+        "200":
+          description: core-service khoẻ (integration hỏng thì status = degraded)
+          content:
+            application/json:
+              example: { service: api-gateway, status: ok, upstreams: { core: { ok: true, ms: 4 }, integration: { ok: true, ms: 3 } } }
+        "503":
+          description: core-service không phản hồi
+  /{path}:
+    parameters:
+      - { name: path, in: path, required: true, schema: { type: string }, description: Đường dẫn API của core-service }
+    get:
+      summary: Chuyển tiếp tới core-service
+      security: [{ bearer: [] }]
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "504": { $ref: "#/components/responses/Timeout" }
+  /integration/{path}:
+    parameters:
+      - { name: path, in: path, required: true, schema: { type: string }, description: Đường dẫn API của integration-service }
+    get:
+      summary: Chuyển tiếp tới integration-service (bỏ tiền tố /integration)
+      security: [{ bearer: [] }]
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "504": { $ref: "#/components/responses/Timeout" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    GatewayError:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        status: { type: integer }
+        code: { type: string }
+        message: { type: string }
+  responses:
+    Unauthorized:
+      description: Thiếu hoặc sai access token (dừng tại gateway, không gọi service)
+      content: { application/json: { schema: { $ref: "#/components/schemas/GatewayError" }, example: { success: false, status: 401, code: error-unauthorized, message: Chưa đăng nhập } } }
+    TooMany:
+      description: Vượt giới hạn tần suất
+      headers: { Retry-After: { schema: { type: integer } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/GatewayError" } } }
+    Unavailable:
+      description: Không kết nối được service phía sau (đã thử lại với GET)
+      content: { application/json: { schema: { $ref: "#/components/schemas/GatewayError" }, example: { success: false, status: 503, code: error-service-unavailable, message: Dịch vụ tạm thời không phản hồi, thử lại sau } } }
+    Timeout:
+      description: Service phía sau phản hồi quá thời gian chờ
+      content: { application/json: { schema: { $ref: "#/components/schemas/GatewayError" }, example: { success: false, status: 504, code: error-gateway-timeout, message: Dịch vụ phản hồi quá lâu, thử lại sau } } }

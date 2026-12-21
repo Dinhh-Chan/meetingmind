@@ -47,7 +47,9 @@ export class SequelizeConfigService implements SequelizeOptionsFactory {
             dialectOptions: {
                 useUTC: false,
             },
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            // ICU của Node đổi Asia/Ho_Chi_Minh thành tên cũ Asia/Saigon mà Postgres
+            // dùng tzdata mới không nhận: ưu tiên đúng giá trị TZ của container.
+            timezone: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
     }
 }

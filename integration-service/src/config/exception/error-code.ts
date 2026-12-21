@@ -37,4 +37,13 @@ export type ErrorCode =
     | "error-event-log-already-checked-in"
     | "error-event-log-already-checked-out"
     | "error-event-log-identity-code-exist"
+    | "error-sync-job-not-found"
+    | "error-sync-job-not-retryable"
+    | "error-workspace-required"
+    | "error-workspace-forbidden"
+    | "error-ops-key-invalid"
+    | "error-invalid-status"
+    | "error-invalid-queue"
+    | "error-core-unavailable"
+    | "error-core-timeout"
     | FileErrorCode;

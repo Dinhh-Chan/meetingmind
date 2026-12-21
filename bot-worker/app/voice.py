@@ -23,6 +23,7 @@ import os
 import re
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 import wave
 from array import array
@@ -203,6 +204,10 @@ class Segmenter:
         return None
 
 
+# Chờ trước lần thử lại thứ 1, 2 khi ai-service từ chối kết nối.
+RETRY_DELAYS_S = (0.3, 1.0)
+
+
 class VoiceClient:
     """Gọi ai-service: chép lời một câu, đọc chữ thành WAV (urllib chạy trong thread)."""
 
@@ -218,8 +223,19 @@ class VoiceClient:
             headers={"Content-Type": "application/json", "X-Internal-Token": self.token},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 - URL nội bộ từ cấu hình
-            return res.read()
+        # Thử lại khi không kết nối được (ai-service đang khởi động lại): request
+        # chưa tới nơi nên gửi lại không trùng. Timeout thì không thử lại: câu
+        # nói sau đã tới, chờ thêm chỉ làm bot trả lời chậm hơn.
+        for attempt in range(len(RETRY_DELAYS_S) + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 - URL nội bộ từ cấu hình
+                    return res.read()
+            except urllib.error.URLError as err:
+                refused = isinstance(err.reason, ConnectionRefusedError) or "refused" in str(err.reason).lower()
+                if not refused or attempt == len(RETRY_DELAYS_S):
+                    raise
+                time.sleep(RETRY_DELAYS_S[attempt])
+        raise RuntimeError("không tới được")  # không chạy tới
 
     async def transcribe(self, pcm: bytes, hint: str | None = None) -> str:
         body = {"audio": base64.b64encode(to_wav(pcm)).decode(), "language": "vi"}

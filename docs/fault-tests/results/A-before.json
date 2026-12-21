@@ -1,0 +1,149 @@
+{
+  "scenario": "A - ai-service treo",
+  "label": "before",
+  "requests": 20,
+  "total_ms": 160815,
+  "avg_ms": 8034,
+  "p50_ms": 8032,
+  "max_ms": 8063,
+  "fast_fail_under_100ms": 0,
+  "status_counts": {
+    "504": 20
+  },
+  "rows": [
+    {
+      "i": 1,
+      "status": 504,
+      "ms": 8040,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 2,
+      "status": 504,
+      "ms": 8038,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 3,
+      "status": 504,
+      "ms": 8063,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 4,
+      "status": 504,
+      "ms": 8047,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 5,
+      "status": 504,
+      "ms": 8033,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 6,
+      "status": 504,
+      "ms": 8035,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 7,
+      "status": 504,
+      "ms": 8028,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 8,
+      "status": 504,
+      "ms": 8034,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 9,
+      "status": 504,
+      "ms": 8031,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 10,
+      "status": 504,
+      "ms": 8029,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 11,
+      "status": 504,
+      "ms": 8030,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 12,
+      "status": 504,
+      "ms": 8021,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 13,
+      "status": 504,
+      "ms": 8031,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 14,
+      "status": 504,
+      "ms": 8024,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 15,
+      "status": 504,
+      "ms": 8023,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 16,
+      "status": 504,
+      "ms": 8029,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 17,
+      "status": 504,
+      "ms": 8032,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 18,
+      "status": 504,
+      "ms": 8030,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 19,
+      "status": 504,
+      "ms": 8038,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 20,
+      "status": 504,
+      "ms": 8052,
+      "code": "error-ai-timeout"
+    }
+  ],
+  "gateway_health_after": {
+    "service": "api-gateway",
+    "status": "ok",
+    "upstreams": {
+      "core": {
+        "ok": true,
+        "ms": 7
+      },
+      "integration": {
+        "ok": true,
+        "ms": 5
+      }
+    }
+  }
+}

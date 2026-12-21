@@ -3,7 +3,8 @@ import { TASK_SYNC_CONFIG, TaskSyncConfig } from "../common/config";
 import { ProviderError, shortDetail } from "../common/provider-error";
 import { HttpClient, HttpRequestOptions } from "./http-client.service";
 
-const TELEGRAM_API = "https://api.telegram.org";
+/** Đổi được để chạy thử với máy chủ giả (thử nghiệm lỗi), mặc định Telegram thật. */
+const TELEGRAM_API = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
 
 interface TelegramChat {
     id: number | string;

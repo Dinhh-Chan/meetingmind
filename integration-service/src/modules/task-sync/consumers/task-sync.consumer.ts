@@ -6,19 +6,14 @@ import {
     MEETINGMIND_EXCHANGE,
     TaskSyncRequestedPayload,
 } from "@module/messaging/common/constant";
+import { DeadLetterService, RawMessage } from "@module/messaging/services/dead-letter.service";
 import { MessageDedupService } from "@module/messaging/services/message-dedup.service";
 import { Injectable, Logger } from "@nestjs/common";
 import { TaskSyncService } from "../services/task-sync.service";
 
+const QUEUE = `${INTEGRATION_JOBS_QUEUE}.task-sync`;
 const CONSUMER = "integration.task-sync";
 
-/**
- * Chờ một nhịp trước khi trả tin về queue. Lỗi tới được đây là DB/RabbitMQ
- * chập chờn; requeue ngay thì tin quay vòng liên tục và tràn log.
- */
-const RETRY_DELAY_MS = 5000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Nhận công việc đã duyệt từ Core. Chống xử lý lặp bằng eventId trước khi
@@ -31,17 +26,16 @@ export class TaskSyncConsumer {
     constructor(
         private readonly taskSyncService: TaskSyncService,
         private readonly dedup: MessageDedupService,
+        private readonly deadLetters: DeadLetterService,
     ) {}
 
     @RabbitSubscribe({
         exchange: MEETINGMIND_EXCHANGE,
         routingKey: EventType.TASK_SYNC_REQUESTED,
-        queue: `${INTEGRATION_JOBS_QUEUE}.task-sync`,
+        queue: QUEUE,
         queueOptions: { durable: true },
     })
-    async onTaskSyncRequested(
-        envelope: EventEnvelope<TaskSyncRequestedPayload>,
-    ) {
+    async onTaskSyncRequested(envelope: EventEnvelope<TaskSyncRequestedPayload>, raw?: RawMessage) {
         const payload = envelope?.payload;
         if (
             !envelope?.eventId ||
@@ -68,8 +62,13 @@ export class TaskSyncConsumer {
             await this.dedup
                 .release(envelope.eventId, CONSUMER)
                 .catch(() => undefined);
-            await sleep(RETRY_DELAY_MS);
-            throw err;
+            // Thử lại có giới hạn, quá số lần thì vào hàng đợi lỗi (không requeue vô hạn).
+            await this.deadLetters.handleFailure(
+                QUEUE,
+                envelope,
+                raw,
+                this.taskSyncService.redact(err?.message || String(err)),
+            );
         }
     }
 }

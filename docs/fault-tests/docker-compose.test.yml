@@ -1,0 +1,28 @@
+# Lớp phủ cho kiểm thử Postman và thử nghiệm lỗi trên máy dev:
+#   docker compose -f docker-compose.yml -f docs/fault-tests/docker-compose.test.yml up -d
+# - Telegram giả (không gửi tin thật) để đồng bộ công việc chạy được không cần token thật.
+# - Timeout hỏi đáp ngắn (8 s) để thử nghiệm "ai-service treo" không phải chờ 60 s mỗi lần.
+services:
+  telegram-stub:
+    image: python:3.12-slim
+    command: ["python", "-u", "/stub/telegram_stub.py"]
+    volumes:
+      # Đường dẫn tính từ thư mục gốc dự án (thư mục của docker-compose.yml).
+      - ./docs/fault-tests/telegram_stub.py:/stub/telegram_stub.py:ro
+    # Đếm số tin đã nhận: curl http://localhost:8081/stats
+    ports:
+      - "8081:8081"
+
+  integration-service:
+    environment:
+      # Không đụng Trello/Telegram thật dù .env có khoá: tắt Trello, Telegram trỏ vào máy giả.
+      TRELLO_API_KEY: ""
+      TRELLO_TOKEN: ""
+      TRELLO_BOARD_ID: ""
+      TELEGRAM_BOT_TOKEN: test-token
+      TELEGRAM_CHAT_ID: "1"
+      TELEGRAM_API_BASE: http://telegram-stub:8081
+
+  core-service:
+    environment:
+      AI_KNOWLEDGE_TIMEOUT_MS: ${AI_KNOWLEDGE_TIMEOUT_MS:-8000}

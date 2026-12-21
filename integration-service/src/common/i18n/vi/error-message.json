@@ -19,5 +19,14 @@
     "error-event-log-exist": "Nhật ký sự kiện đã tồn tại",
     "error-event-log-already-checked-in": "Người dùng đã check-in",
     "error-event-log-already-checked-out": "Người dùng đã check-out",
-    "error-event-log-identity-code-exist": "Mã định danh đã tồn tại"
+    "error-event-log-identity-code-exist": "Mã định danh đã tồn tại",
+    "error-sync-job-not-found": "Không tìm thấy lần đồng bộ",
+    "error-sync-job-not-retryable": "Chỉ thử lại được lần đồng bộ đã thất bại (trạng thái hiện tại: {status})",
+    "error-workspace-required": "Thiếu workspaceId",
+    "error-workspace-forbidden": "Chỉ chủ hoặc quản trị viên workspace mới xem được đồng bộ",
+    "error-ops-key-invalid": "Khoá vận hành không đúng",
+    "error-core-unavailable": "Không kiểm tra được quyền: core-service tạm thời không phản hồi",
+    "error-core-timeout": "Không kiểm tra được quyền: core-service phản hồi quá lâu",
+    "error-invalid-status": "Trạng thái không hợp lệ: {status}",
+    "error-invalid-queue": "Hàng đợi không hợp lệ: {queue}"
 }

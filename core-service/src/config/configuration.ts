@@ -139,6 +139,16 @@ export interface Configuration {
         serviceUrl: string;
         /** Khoá dùng chung Core ↔ ai-service cho route /internal. Không ghi log. */
         internalToken: string;
+        /** Timeout mỗi lời gọi hỏi đáp tri thức sang ai-service (ms). */
+        knowledgeTimeoutMs: number;
+    };
+    /** Thử lại và circuit breaker cho lời gọi liên service (xem common/resilience). */
+    resilience: {
+        enabled: boolean;
+        retries: number;
+        retryBaseMs: number;
+        circuitFailureThreshold: number;
+        circuitOpenMs: number;
     };
 }
 
@@ -278,6 +288,15 @@ export default (): Configuration => {
     const ai: Configuration["ai"] = {
         serviceUrl: getEnv("AI_SERVICE_URL", "http://ai-service:8000").replace(/\/+$/, ""),
         internalToken: getEnv("AI_INTERNAL_TOKEN", ""),
+        knowledgeTimeoutMs: Number(getEnv("AI_KNOWLEDGE_TIMEOUT_MS", "60000")),
+    };
+
+    const resilience: Configuration["resilience"] = {
+        enabled: getEnv("RESILIENCE_ENABLED", "1") !== "0",
+        retries: Number(getEnv("RESILIENCE_RETRIES", "2")),
+        retryBaseMs: Number(getEnv("RESILIENCE_RETRY_BASE_MS", "200")),
+        circuitFailureThreshold: Number(getEnv("RESILIENCE_CIRCUIT_THRESHOLD", "5")),
+        circuitOpenMs: Number(getEnv("RESILIENCE_CIRCUIT_OPEN_MS", "15000")),
     };
 
     const google: Configuration["google"] = {
@@ -304,6 +323,7 @@ export default (): Configuration => {
         sentry,
         minio,
         ai,
+        resilience,
         google,
         mail,
         appUrl,

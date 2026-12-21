@@ -38,14 +38,18 @@ const listen = (server: Server) =>
 describe("API gateway", () => {
     let app: INestApplication;
     let core: ReturnType<typeof fakeCore>;
+    let integration: ReturnType<typeof fakeCore>;
     const token = (exp = "1h") => new JwtService().sign({ sub: "u1", auth: "a1" }, { secret: SECRET, expiresIn: exp });
 
     beforeAll(async () => {
         core = fakeCore();
         const port = await listen(core.server);
+        integration = fakeCore();
+        const integrationPort = await listen(integration.server);
         app = await createGateway({
             ...loadConfig({}),
             coreUrl: `http://127.0.0.1:${port}`,
+            integrationUrl: `http://127.0.0.1:${integrationPort}`,
             jwtSecret: SECRET,
             rateLimit: { windowMs: 60_000, max: 1000, authMax: 3 },
         });
@@ -55,9 +59,13 @@ describe("API gateway", () => {
     afterAll(async () => {
         await app.close();
         core.server.close();
+        integration.server.close();
     });
 
-    beforeEach(() => (core.seen.length = 0));
+    beforeEach(() => {
+        core.seen.length = 0;
+        integration.seen.length = 0;
+    });
 
     it("route công khai đi thẳng tới core, không cần token", async () => {
         const res = await request(app.getHttpServer()).get("/auth/providers").expect(200);
@@ -127,19 +135,76 @@ describe("API gateway", () => {
         expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
     });
 
-    it("health báo core còn sống, không đi qua proxy", async () => {
-        const res = await request(app.getHttpServer()).get("/gateway/health").expect(200);
-        expect(res.body).toMatchObject({ status: "ok", upstreams: { core: { ok: true } } });
-        expect(core.seen.map((s) => s.url)).toEqual(["/app/timestamp"]);
+    it("health báo các service còn sống, không đi qua proxy", async () => {
+        const res = await request(app.getHttpServer()).get("/health").expect(200);
+        expect(res.body).toMatchObject({ status: "ok", upstreams: { core: { ok: true }, integration: { ok: true } } });
+        expect(core.seen.map((s) => s.url)).toEqual(["/health"]);
+        await request(app.getHttpServer()).get("/gateway/health").expect(200);
+    });
+
+    it("/integration/* đi tới integration-service (bỏ tiền tố), vẫn cần token", async () => {
+        await request(app.getHttpServer()).get("/integration/sync-jobs").expect(401);
+        const res = await request(app.getHttpServer())
+            .get("/integration/sync-jobs?status=failed")
+            .set("Authorization", `Bearer ${token()}`)
+            .expect(200);
+        expect(res.body.url).toBe("/sync-jobs?status=failed");
+        expect(res.headers["x-upstream"]).toBe("integration");
+        expect(core.seen).toHaveLength(0);
     });
 });
 
 describe("API gateway khi core không chạy", () => {
-    it("trả 502 dạng JSON thay vì treo", async () => {
+    it("GET: core khởi động lại trong lúc gọi → gateway thử lại và trả kết quả", async () => {
+        // Lấy một cổng trống rồi đóng lại: lúc đầu chưa có gì nghe ở cổng đó.
+        const probe = createServer();
+        const port = await listen(probe);
+        await new Promise<void>((r) => probe.close(() => r()));
+        const app = await createGateway({
+            ...loadConfig({}),
+            coreUrl: `http://127.0.0.1:${port}`,
+            jwtSecret: SECRET,
+            retry: { attempts: 3, delayMs: 100 },
+        });
+        await app.init();
+        const core = fakeCore();
+        // Core lên sau 150 ms: lần gọi đầu bị từ chối kết nối, lần thử lại thành công.
+        setTimeout(() => core.server.listen(port, "127.0.0.1"), 150);
+        const res = await request(app.getHttpServer()).get("/auth/providers").expect(200);
+        expect(Number(res.headers["x-gateway-retries"])).toBeGreaterThanOrEqual(1);
+        await app.close();
+        core.server.close();
+    });
+
+    it("POST không thử lại (có thể đã ghi dữ liệu): trả 503 ngay", async () => {
         const app = await createGateway({ ...loadConfig({}), coreUrl: "http://127.0.0.1:9", jwtSecret: SECRET });
         await app.init();
-        const res = await request(app.getHttpServer()).get("/auth/providers").expect(502);
-        expect(res.body).toMatchObject({ success: false, status: 502, code: "error-bad-gateway" });
+        await request(app.getHttpServer()).post("/auth/login").send({}).expect(503);
+        await app.close();
+    });
+
+    it("core treo quá timeout → 504", async () => {
+        const hang = createServer(() => undefined);
+        const port = await listen(hang);
+        const app = await createGateway({
+            ...loadConfig({}),
+            coreUrl: `http://127.0.0.1:${port}`,
+            jwtSecret: SECRET,
+            upstreamTimeoutMs: 200,
+        });
+        await app.init();
+        const res = await request(app.getHttpServer()).get("/auth/providers").expect(504);
+        expect(res.body.code).toBe("error-gateway-timeout");
+        await app.close();
+        hang.closeAllConnections();
+        hang.close();
+    });
+
+    it("trả 503 dạng JSON thay vì treo", async () => {
+        const app = await createGateway({ ...loadConfig({}), coreUrl: "http://127.0.0.1:9", jwtSecret: SECRET });
+        await app.init();
+        const res = await request(app.getHttpServer()).get("/auth/providers").expect(503);
+        expect(res.body).toMatchObject({ success: false, status: 503, code: "error-service-unavailable" });
         await request(app.getHttpServer()).get("/gateway/health").expect(503);
         await app.close();
     });

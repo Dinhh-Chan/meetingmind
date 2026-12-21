@@ -1,6 +1,12 @@
 import { Configuration } from "@config/configuration";
 import { ApiError } from "@config/exception/api-error";
 import { ErrorCode } from "@config/exception/error-code";
+import { UpstreamFailure } from "@common/resilience/resilient-call";
+import {
+    AI_UPSTREAM,
+    upstreamToApiError,
+} from "@common/resilience/upstream-error";
+import { UpstreamRegistry } from "@common/resilience/upstream-registry";
 import { KnowledgeSourceType } from "@module/messaging/common/constant";
 import { HttpService } from "@nestjs/axios";
 import { Injectable, Logger } from "@nestjs/common";
@@ -102,6 +108,7 @@ export class KnowledgeAiClient {
     constructor(
         private readonly http: HttpService,
         private readonly configService: ConfigService<Configuration>,
+        private readonly upstreams: UpstreamRegistry,
     ) {}
 
     async ask(body: KnowledgeAskRequest): Promise<KnowledgeAskResponse> {
@@ -200,30 +207,49 @@ export class KnowledgeAiClient {
         return { deleted: true, threadId: body.threadId };
     }
 
+    /** Đọc dữ liệu (gửi lại vô hại): thử lại cả khi timeout hoặc 5xx. */
+    private static readonly IDEMPOTENT = new Set([
+        "/internal/knowledge/sources",
+        "/internal/knowledge/threads/list",
+        "/internal/knowledge/threads/get",
+        "/internal/knowledge/threads/delete",
+    ]);
+
     /** `notFound`: mã lỗi trả cho người dùng khi AI báo 404 (hội thoại không thuộc họ). */
     private async post<T>(
         path: string,
         body: unknown,
         notFound?: ErrorCode,
     ): Promise<T> {
-        const { serviceUrl, internalToken } = this.configService.get("ai", {
-            infer: true,
-        });
+        const { serviceUrl, internalToken, knowledgeTimeoutMs } =
+            this.configService.get("ai", {
+                infer: true,
+            });
         try {
-            const res = await lastValueFrom(
-                this.http.post<T>(`${serviceUrl}${path}`, body, {
-                    headers: { "X-Internal-Token": internalToken },
-                    timeout: KNOWLEDGE_AI_TIMEOUT_MS,
-                }),
+            const res = await this.upstreams.call(
+                AI_UPSTREAM,
+                { idempotent: KnowledgeAiClient.IDEMPOTENT.has(path) },
+                () =>
+                    lastValueFrom(
+                        this.http.post<T>(`${serviceUrl}${path}`, body, {
+                            headers: { "X-Internal-Token": internalToken },
+                            timeout:
+                                knowledgeTimeoutMs || KNOWLEDGE_AI_TIMEOUT_MS,
+                        }),
+                    ),
             );
             return res.data;
         } catch (err) {
+            if (err instanceof UpstreamFailure) {
+                this.logger.warn(`Gọi ai-service ${path} lỗi: ${err.message}`);
+                throw upstreamToApiError(err, "error-knowledge-unavailable");
+            }
+            // Lỗi nghiệp vụ (4xx) từ ai-service.
             const status = (err as { response?: { status?: number } })?.response
                 ?.status;
-            const code = (err as { code?: string })?.code;
             if (status === 404 && notFound) throw ApiError.NotFound(notFound);
             this.logger.warn(
-                `Gọi ai-service ${path} lỗi: ${status ? `HTTP ${status}` : (code ?? "không rõ")}`,
+                `Gọi ai-service ${path} bị từ chối: HTTP ${status ?? "?"}`,
             );
             throw ApiError.ServiceUnavailable("error-knowledge-unavailable");
         }

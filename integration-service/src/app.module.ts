@@ -23,6 +23,7 @@ import { EventLogModule } from "./modules/event-log/event-log.module";
 import { WebSocketModule } from "./modules/websocket/websocket.module";
 import { MessagingModule } from "./modules/messaging/messaging.module";
 import { TaskSyncModule } from "./modules/task-sync/task-sync.module";
+import { SyncMonitorModule } from "./modules/sync-monitor/sync-monitor.module";
 
 @Module({
     imports: [
@@ -49,6 +50,7 @@ import { TaskSyncModule } from "./modules/task-sync/task-sync.module";
         WebSocketModule,
         MessagingModule,
         TaskSyncModule,
+        SyncMonitorModule,
     ],
     providers: [...DefaultProviders],
     controllers: [AppController],

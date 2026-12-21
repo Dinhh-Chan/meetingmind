@@ -12,5 +12,14 @@
     "error-event-log-exist": "Event log already exists",
     "error-event-log-already-checked-in": "User already checked in",
     "error-event-log-already-checked-out": "User already checked out",
-    "error-event-log-identity-code-exist": "Identity code already exists"
+    "error-event-log-identity-code-exist": "Identity code already exists",
+    "error-sync-job-not-found": "Sync job not found",
+    "error-sync-job-not-retryable": "Only failed sync jobs can be retried (current status: {status})",
+    "error-workspace-required": "workspaceId is required",
+    "error-workspace-forbidden": "Only workspace owners or admins can view sync jobs",
+    "error-ops-key-invalid": "Invalid operations key",
+    "error-core-unavailable": "Cannot check access: core-service is temporarily unavailable",
+    "error-core-timeout": "Cannot check access: core-service took too long",
+    "error-invalid-status": "Invalid status: {status}",
+    "error-invalid-queue": "Invalid queue: {queue}"
 }

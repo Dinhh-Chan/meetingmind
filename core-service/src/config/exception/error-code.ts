@@ -64,6 +64,8 @@ export type ErrorCode =
     | "error-note-not-found"
     | "error-transcript-not-found"
     | "error-knowledge-unavailable"
+    | "error-ai-timeout"
+    | "error-ai-unavailable"
     | "error-question-empty"
     | "error-document-invalid"
     | "error-document-too-large"

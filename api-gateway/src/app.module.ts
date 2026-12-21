@@ -28,7 +28,7 @@ export class AppModule implements NestModule {
     configure(consumer: MiddlewareConsumer) {
         consumer
             .apply(RequestLogMiddleware, RateLimitMiddleware, AuthMiddleware, ProxyMiddleware)
-            .exclude({ path: "gateway/health", method: RequestMethod.GET })
+            .exclude({ path: "gateway/health", method: RequestMethod.GET }, { path: "health", method: RequestMethod.GET })
             .forRoutes({ path: "{*splat}", method: RequestMethod.ALL });
     }
 }

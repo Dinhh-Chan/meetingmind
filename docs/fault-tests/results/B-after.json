@@ -1,0 +1,64 @@
+{
+  "scenario": "B - integration-service dừng khi duyệt công việc",
+  "label": "after",
+  "approvals": [
+    {
+      "reviewItemId": "de000f000000000000000001",
+      "status": 200,
+      "ms": 49,
+      "code": null
+    },
+    {
+      "reviewItemId": "de000f000000000000000002",
+      "status": 200,
+      "ms": 39,
+      "code": null
+    }
+  ],
+  "approvals_ok": 2,
+  "queue_while_down": {
+    "messages": 2,
+    "unacked": 0
+  },
+  "downtime_s": 5.4,
+  "drain_ms_after_restart": 8213,
+  "telegram_sent_before": 2,
+  "telegram_sent_after": 4,
+  "telegram_new_messages": 2,
+  "sync_jobs": [
+    {
+      "status": "succeeded",
+      "provider": "telegram",
+      "actionItemId": "6b27f95b4c8a726427ce0245",
+      "retryCount": 0,
+      "error": null
+    },
+    {
+      "status": "succeeded",
+      "provider": "telegram",
+      "actionItemId": "6b27f95b4c8a726427ce0241",
+      "retryCount": 0,
+      "error": null
+    },
+    {
+      "status": "succeeded",
+      "provider": "telegram",
+      "actionItemId": "6b27f82ad623c55921a727a3",
+      "retryCount": 0,
+      "error": null
+    },
+    {
+      "status": "succeeded",
+      "provider": "telegram",
+      "actionItemId": "6b27f80dd623c55921a72799",
+      "retryCount": 0,
+      "error": null
+    }
+  ],
+  "duplicate_delivery": {
+    "jobId": "6b27f96530f851121dd7be35",
+    "before": 4,
+    "after": 4,
+    "extra_messages_sent": 0
+  }
+}

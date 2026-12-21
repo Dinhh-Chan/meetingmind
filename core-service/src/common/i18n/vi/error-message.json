@@ -94,5 +94,7 @@
     "error-member-disabled": "Người này đang bị vô hiệu hoá trong workspace; mở lại trong danh sách thành viên",
     "error-invitation-not-found": "Lời mời không còn hiệu lực (đã được chấp nhận, từ chối hoặc huỷ)",
     "error-workspace-not-found": "Không tìm thấy workspace",
-    "error-workspace-name-mismatch": "Tên workspace nhập vào không khớp"
+    "error-workspace-name-mismatch": "Tên workspace nhập vào không khớp",
+    "error-ai-timeout": "Dịch vụ AI phản hồi quá lâu, thử lại sau",
+    "error-ai-unavailable": "Dịch vụ AI tạm thời không phản hồi, thử lại sau"
 }

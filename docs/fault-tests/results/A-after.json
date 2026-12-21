@@ -1,0 +1,159 @@
+{
+  "scenario": "A - ai-service treo",
+  "label": "after",
+  "requests": 20,
+  "total_ms": 41802,
+  "avg_ms": 2084,
+  "p50_ms": 19,
+  "max_ms": 24670,
+  "fast_fail_under_100ms": 18,
+  "status_counts": {
+    "503": 19,
+    "504": 1
+  },
+  "rows": [
+    {
+      "i": 1,
+      "status": 504,
+      "ms": 24670,
+      "code": "error-ai-timeout"
+    },
+    {
+      "i": 2,
+      "status": 503,
+      "ms": 16646,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 3,
+      "status": 503,
+      "ms": 51,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 4,
+      "status": 503,
+      "ms": 22,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 5,
+      "status": 503,
+      "ms": 21,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 6,
+      "status": 503,
+      "ms": 20,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 7,
+      "status": 503,
+      "ms": 20,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 8,
+      "status": 503,
+      "ms": 21,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 9,
+      "status": 503,
+      "ms": 19,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 10,
+      "status": 503,
+      "ms": 17,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 11,
+      "status": 503,
+      "ms": 18,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 12,
+      "status": 503,
+      "ms": 18,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 13,
+      "status": 503,
+      "ms": 16,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 14,
+      "status": 503,
+      "ms": 18,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 15,
+      "status": 503,
+      "ms": 16,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 16,
+      "status": 503,
+      "ms": 18,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 17,
+      "status": 503,
+      "ms": 17,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 18,
+      "status": 503,
+      "ms": 16,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 19,
+      "status": 503,
+      "ms": 16,
+      "code": "error-knowledge-unavailable"
+    },
+    {
+      "i": 20,
+      "status": 503,
+      "ms": 19,
+      "code": "error-knowledge-unavailable"
+    }
+  ],
+  "gateway_health_after": {
+    "service": "api-gateway",
+    "status": "ok",
+    "upstreams": {
+      "core": {
+        "ok": true,
+        "ms": 3
+      },
+      "integration": {
+        "ok": true,
+        "ms": 3
+      }
+    }
+  },
+  "recovery_after_unpause": {
+    "first_requests": "200 (half-open probe → closed)",
+    "upstream_state": {
+      "ai-service": {
+        "state": "closed",
+        "consecutiveFailures": 0
+      }
+    }
+  }
+}
